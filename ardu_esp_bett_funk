@@ -1,0 +1,2060 @@
+/*
+
+Wenn beim Hochladen nach Passwort gefragt wird lautet es vUFR(e4[Zn
+192.168.1.80
+
+nicht nutzen:
+GPIO2	Floating	Boot mode
+GPIO8	Floating	Boot mode, ROM message printing
+GPIO9	Pull-up	Boot mode
+https://randomnerdtutorials.com/alexa-echo-with-esp32-and-esp8266/
+
+ESPAlexa
+unbedingt diesen Hotfix beachten:
+https://github.com/Aircoookie/Espalexa/issues/231
+https://github.com/Aircoookie/Espalexa/pull/235
+
+https://de.aliexpress.com/item/1005006732002132
+GUITION JC2432W328
+Ich benötige ein Programm für einen esp32-2432s0. 
+Es hat also ein 2,4" Display mit Touch. 
+Ich benötige 4 Auswahlmöglichkeiten mit simplen Icons die entsprechend der Auswahl ein bestimmtes Programm starten 
+und nach 2 Stunden wieder zurück zur Auswahl zurückkehren, also in einen Ruhezustand fallen. 
+Das Display soll im Ruhezustand aus sein, und sich erst aktivieren, wenn man auf das Display tippt zum Aufwecken.
+Es soll nach dem Wählen eines Programms nach 10 Sekunden wieder ausgehen.
+Als Digital Out Pins sollen die GPIO 4, 16, 17, 22, 35 verwendet werden.
+Die Display beleuchtung wird an GPIO 21 angesteuert.
+GPIO 4,16,17 ist die RGB LED die raus muss
+
+
+
+erstmal nur der C3 Super Mini
+mit 1 Taster
++ BasicOTA!
++ Watchdog crash reset
++ TelnetMsg
++ ESPAlexa
+pin5 ist nicht eingangsfähig
+
+
+*****todo
+Ich habe ein Arduino Code geschrieben dass verschiedene Programmabläufe enthält die nicht funktionieren. 
+der Taster soll nach 1Sek - 2 Sek drücken Programm 1 starten (VorUndNachtProgramm). 
+Ein laufendes programm soll auf >2 Sek tastendruck beendet werden können (einfach esp32 reseten), abfragen ob überhaupt ein programm läuft, sonst tastendruck ignorieren. 
+im moment ist es leider so, drücke ich den taster zu lange, wird das programm direkt abgebrochen nach dem start. 
+drücke ich während eines laufenden programms mehr als 2 sek so wird abgebrochen und neugestartet, so soll das aber nicht sein. 
+Ersetze delays durch millis. millis() läuft nach ~50 Tagen über, resete also nach 10 tagen den esp32 wenn kein Programm läuft. 
+resete den esp32 wenn der speicher zu voll ist oder der esp32 hängt. 
+Mache ein Programm nur ausführbar wenn gerade kein Programm läuft. 
+Nach 30 Tagen ohne Programmaktivaktivität Neustart. Poste den komplett korrigierten Code. 
+
+Idealerweise wird der ESP32C3 in einen Sleepmodus versetzt wenn kein Programm läuft, aber ob er dann noch für ArduinoOTA per WiFi erreichbar ist?
+
+
+
+
+// https://github.com/adafruit/Adafruit-MCP23017-Arduino-Library
+// I2C device found at address 0x20
+// MCP23017
+
+
+für umschalten dely6000 benötigt zum anlernen
+binärcodes
+# 100000010000001100000000 trockenfutter
+# 110000010000001100000001 power drücken umschaltmodus
+# 000001000000000000000000 power loslassen umschaltmodus
+# 101000010000001100000010 tür
+# 100100010000001100000100 automatik
+# 100010010000001100001000 Eco
+# 100001010000001100010000 1h Schnell
+# 100000110000001100100000 Intensiv
+# 100000011000001101000000 Nacht
+# 100000010100001110000000 App Remote
+# 100000010010001100000011 Start Stopp drücken umschaltmodus
+# 000000001000000000000000 Start Stopp loslassen umschaltmodus
+# 100000010000001100001011 Duftspender 1 an
+# 100000010000001100001100 Duftspender 1 aus
+# 100000010000001100001101 Duftspender 2 an
+# 100000010000001100001110 Duftspender 2 aus
+# 100000010000001100001111 Mudiro Standheizung 2026
+# 100000010000001100010001
+# 100000010000001100010010
+# 100000010000001100010011
+# 100000010000001100010100
+# 100000010000001100010101
+# 100000010000001100010110
+# 100000010000001100010111
+# 100000010000001100011000
+# 100000010000001100011001
+# 100000010000001100011010
+# 100000010000001100011011
+# 100000010000001100011100
+# 100000010000001100011101
+# 100000010000001100011110
+# 100000010000001100011111
+# 100000010000001100100001
+# 100000010000001100100010
+# 100000010000001100100011
+# 100000010000001100100100
+# 100000010000001100100101
+# 011010110101001011001101
+# 011010110101001011001110
+# 011010110101001011001111
+# 011010110101001011010000
+# 011010110101001011010001
+# 011010110101001011010010
+# 011010110101001011010011
+# 011010110101001011010100
+# 011010110101001011010101
+# 011010110101001011010110
+# 011010110101001011010111
+# 011010110101001011011000
+# 011010110101001011011001
+# 011010110101001011011010
+# 011010110101001011011011
+# 011010110101001011011100
+# 011010110101001011011101
+# 011010110101001011011110
+# 011010110101001011011111
+# 011010110101001011100000
+
+
+Schreibe mir bitte ein simples Arduino Programm. 
+Mein Doppelbett hat 2 parallel laufende Linearantriebe pro verstellbarem Lattenrost angesteuert von BTS7960 Treibern am ESP32C3 SuperMini. 
+ gpio 9 soll nicht genutzt werden. mit jeweils einem Taster pro Lattenrost möchte ich das Lattenrost entweder hoch oder runter verstellen. 
+ Der Taster soll erst so nach etwa 300ms auslösen (falls aus versehen jemand drauf drückt). 
+ Es soll abwechselnd hoch oder runter gefahren werden, solange man drückt. 
+ lässt man den Taster los, soll sofort gestoppt werden und beim nächsten Druck auf den Taster soll die entsprechend andere Fahrtrichtung gewählt werden. 
+ Die Taster sollen INPUT_PULLUP nutzen. 
+ L_en und R_en sind pro lattenrost parallel geschaltet, können also auch im Sketch kombiniert werden um pins zu sparen. 
+ L_pwr und R_pwr sind natürlich nicht parallel geschaltet.
+
+
+
+nur 6x vorspülen 0,053kWh
+
+ 0,622kWh intensiv + vorspülen
+ 2. mal intensiv + vorspülen 0,606kWh
+*/
+
+
+#include "esp_task_wdt.h"                 // Watchdog der prüft ob der esp sich aufgehangen hat
+#define WDT_TIMEOUT 30000                 // 30 seconds WDT
+#define CONFIG_FREERTOS_NUMBER_OF_CORES 1 // if 1 core doesn't work, try with 2
+esp_task_wdt_config_t twdt_config = {
+    .timeout_ms = WDT_TIMEOUT,
+    .idle_core_mask = (1 << CONFIG_FREERTOS_NUMBER_OF_CORES) - 1,    // Bitmask of all cores
+    .trigger_panic = true,
+};
+
+
+#include <ArduinoOTA.h>
+#include <WiFi.h>
+//#define ESPALEXA_ASYNC            //uncomment for async operation (can fix empty body issue)
+//#define ESPALEXA_NO_SUBPAGE       //disable /espalexa status page
+//#define ESPALEXA_DEBUG            //activate debug serial logging
+#define ESPALEXA_MAXDEVICES 60      //set maximum devices add-able to Espalexa  (absolute max is 128)            default without this line it detects only 10 devices!!!!!
+#include <Espalexa.h>
+#include <RCSwitch.h>
+RCSwitch mySwitch = RCSwitch();
+
+const char* ssid = "Gerbera";
+const char* password = "vUFR(e4[Zn";
+
+
+int Taster              = 0;    // Pin 0   Geschirrspüler Taster
+int HzgAußen            = 4;    // Pin 4   zu BTS432E2 Heizung außen
+int HzgMitte            = 3;    // Pin 3   zu BTS432E2 Heizung Mitte
+
+void(* resetFunc) (void) = 0;    // ermöglicht reset des esp wenn ich es aufrufe
+//resetFunc();                   // call reset
+
+
+// for Telnet
+uint8_t i;
+bool ConnectionEstablished;
+#define MAX_TELNET_CLIENTS 2
+WiFiServer TelnetServer(23);
+WiFiClient TelnetClient[MAX_TELNET_CLIENTS];
+
+// prototypes
+bool connectWifi();
+
+//callback functions
+void AlexaTrockenfutter(EspalexaDevice* dev);
+void AlexalangeVorspuelen(EspalexaDevice* dev);
+void AlexaVorUndAutoProgramm(EspalexaDevice* dev);
+void AlexaVorUndEcoProgramm(EspalexaDevice* dev);
+void AlexaVorUndNachtProgramm(EspalexaDevice* dev);
+void AlexaVorUndSchnellProgramm(EspalexaDevice* dev);
+void AlexaVorUndIntensivProgramm(EspalexaDevice* dev);
+void AlexaVorUndAppProgramm(EspalexaDevice* dev);
+void AlexaAppProgramm(EspalexaDevice* dev);
+void AlexaProgrammAbbrechen(EspalexaDevice* dev);
+void AlexaMeineSchlafposition(EspalexaDevice* dev);
+void AlexaMeineTVposition(EspalexaDevice* dev);
+void AlexaDuftspender1(EspalexaDevice* dev);
+void AlexaDuftspender2(EspalexaDevice* dev);
+void AlexaMeinBettRunter(EspalexaDevice* dev);
+void AlexaMeinBettHoch(EspalexaDevice* dev);
+void AlexaBettKatzenHeizungAussen(EspalexaDevice* dev);
+void AlexaBettKatzenHeizungMitte(EspalexaDevice* dev);
+
+
+bool wifiConnected = false;
+Espalexa espalexa;
+
+// Glob Globale Variablen für millis-basierte Zeitsteuerung
+volatile bool programRunning = false; // volatile für Interrupt-sichere Zugriffe
+bool buttonPressed = false;
+unsigned long buttonPressStartTime = 0;
+unsigned long lastProgramActivity  = 0;
+unsigned long lastMillisReset      = 0;
+unsigned long lastHeapCheck        = 0;
+unsigned long lastWiFiCheck        = 0;
+unsigned long lastButtonCheck      = 0;
+
+// Konstanten für Zeitumrechnung
+const unsigned long SECOND = 1000;
+const unsigned long MINUTE = 60 * SECOND;
+const unsigned long HOUR = 60 * MINUTE;
+const unsigned long EIGHT_HOURS = 8 * HOUR;
+const unsigned long DAY = 24 * HOUR;
+const unsigned long TWO_DAYS = 2 * DAY;
+const unsigned long TEN_DAYS = 10 * DAY;
+const unsigned long THIRTY_DAYS = 30 * DAY;
+
+// Millis-Überlauf-Schutz
+const unsigned long MILLIS_MAX = 4294967295;
+const unsigned long MILLIS_RESET_THRESHOLD = MILLIS_MAX - (10 * DAY);
+
+// Button state machine
+enum ButtonState {
+  BUTTON_IDLE,
+  BUTTON_PRESSED,
+  BUTTON_SHORT_PRESS,
+  BUTTON_LONG_PRESS
+};
+ButtonState buttonState = BUTTON_IDLE;
+
+// Millis-basierte Wartefunktionen
+bool waitMillis(unsigned long duration);
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// bis beginn setup folgt nun der part für Linearantriebe vom Bett
+
+// Pins für die BTS7960 Treiber (pro Lattenrost)
+// EN Pin ungenutzt da mit Dauerplus verbunden
+const int LATTE1_sieRPWM = 20;  // Rechts PWM Lattenrost 1 links Sonja
+const int LATTE1_sieLPWM = 10;  // Links  PWM Lattenrost 1
+
+const int LATTE2_ichRPWM = 7;   // Rechts PWM Lattenrost 2 rechts ich
+const int LATTE2_ichLPWM = 6;   // Links  PWM Lattenrost 2
+
+// Taster Pins (INPUT_PULLUP)
+const int TASTERsie = 21;       // Taster für Lattenrost 1 links Sonja
+const int TASTERich =  5;       // Taster für Lattenrost 2 rechts ich
+
+// Variablen für Taster-Status
+bool TASTERsieGedrueckt = false;
+bool TASTERichGedrueckt = false;
+bool TASTERsieLetzterZustand = HIGH;
+bool TASTERichLetzterZustand = HIGH;
+unsigned long TASTERsieZeit = 0;
+unsigned long TASTERichZeit = 0;
+
+// Fahrtrichtung pro Lattenrost (true = hoch, false = runter)
+bool richtungLatte1 = true;
+bool richtungLatte2 = true;
+
+// Debounce-Zeit in Millisekunden
+const unsigned long DEBOUNCE_ZEIT = 300;
+
+void setup() {
+  Serial.begin(115200);
+  
+  esp_task_wdt_deinit();           // wdt is enabled by default, so we need to deinit it first
+  esp_task_wdt_init(&twdt_config); // enable panic so ESP32 restarts
+  esp_task_wdt_add(NULL);          // add current thread to WDT watch
+
+  // WiFi verbinden
+  if (!connectWifi()) {
+    Serial.println("WiFi failed, restarting...");
+    delay(5000);
+    ESP.restart();
+  }
+  
+  // RC Switch
+  mySwitch.enableTransmit(2);  // Senden     Strapping Pin
+    // Optional set pulse length.
+  mySwitch.setPulseLength(320);
+    // Optional set protocol (default is 1, will work for most outlets)
+  mySwitch.setProtocol(1);
+
+  mySwitch.enableReceive(1);   // Empfangen
+
+  // Telnet
+  Serial.print("IP address: ");
+  Serial.println(WiFi.localIP());
+  Serial.println("Starting Telnet server");
+  TelnetServer.begin();
+  TelnetServer.setNoDelay(true);
+
+  pinMode(Taster,        INPUT_PULLUP); // Pin 0 LOW = pressed     HIGH = not pressed
+  digitalWrite(Taster,   HIGH);
+  pinMode(HzgAußen,      OUTPUT);       // Pin 4   zu BTS432E2 Heizung außen
+  digitalWrite(HzgAußen, LOW);
+  pinMode(HzgMitte,      OUTPUT);       // Pin 3   zu BTS432E2 Heizung Mitte
+  digitalWrite(HzgMitte, LOW);
+
+  // OTA Setup
+  ArduinoOTA.setHostname("ESP32C3-Alexa_BettundGeschirr");
+  // ArduinoOTA.onStart([]() {
+  //   Serial.println("OTA Start");
+  //   alleRelayOff();  // Sicherheit: Alle Relais ausschalten
+  // });
+  ArduinoOTA.begin();
+
+  // Espalexa Setup
+  espalexa.addDevice("Katzen Trockenfutter geben",          AlexaTrockenfutter,           EspalexaDeviceType::onoff);
+  espalexa.addDevice("Geschirr mehrmals Vorspülen",         AlexalangeVorspuelen,         EspalexaDeviceType::onoff);
+  espalexa.addDevice("Geschirr Vorspülen + Automatik",      AlexaVorUndAutoProgramm,      EspalexaDeviceType::onoff);
+  espalexa.addDevice("Geschirr Vorspülen + Eco",            AlexaVorUndEcoProgramm,       EspalexaDeviceType::onoff);
+  espalexa.addDevice("Geschirr Vorspülen + Nachtspülen",    AlexaVorUndNachtProgramm,     EspalexaDeviceType::onoff);
+  espalexa.addDevice("Geschirr Vorspülen + Schnellspülen",  AlexaVorUndSchnellProgramm,   EspalexaDeviceType::onoff);
+  espalexa.addDevice("Geschirr Vorspülen + Intensivspülen", AlexaVorUndIntensivProgramm,  EspalexaDeviceType::onoff);
+  espalexa.addDevice("Geschirr Vorspülen + App aktivieren", AlexaVorUndAppProgramm,       EspalexaDeviceType::onoff);
+  espalexa.addDevice("Geschirr Remote App aktivieren",      AlexaAppProgramm,             EspalexaDeviceType::onoff);  
+  espalexa.addDevice("Geschirrreinigung abbrechen",         AlexaProgrammAbbrechen,       EspalexaDeviceType::onoff);  
+  espalexa.addDevice("Meine Schlafposition",                AlexaMeineSchlafposition,     EspalexaDeviceType::onoff);  
+  espalexa.addDevice("Meine TV-Position",                   AlexaMeineTVposition,         EspalexaDeviceType::onoff);
+  espalexa.addDevice("Duftspender 1",                       AlexaDuftspender1,            EspalexaDeviceType::onoff);
+  espalexa.addDevice("Duftspender 2",                       AlexaDuftspender2,            EspalexaDeviceType::onoff);
+  espalexa.addDevice("Mein Bett runter",                    AlexaMeinBettRunter,          EspalexaDeviceType::onoff);  
+  espalexa.addDevice("Mein Bett hoch",                      AlexaMeinBettHoch,            EspalexaDeviceType::onoff);  
+  espalexa.addDevice("Bett Katzen Hzg Außen",               AlexaBettKatzenHeizungAussen, EspalexaDeviceType::onoff);  
+  espalexa.addDevice("Bett katzen Hzg Mitte",               AlexaBettKatzenHeizungMitte,  EspalexaDeviceType::onoff);  
+  
+
+
+  espalexa.begin();
+
+  lastProgramActivity = millis();
+  lastMillisReset     = millis();
+  lastButtonCheck     = millis();
+
+
+
+
+// bis Ende setup folgt nun der part für Linearantriebe vom Bett
+
+  // BTS7960 Pins als OUTPUT setzen
+  pinMode(LATTE1_sieRPWM, OUTPUT);
+  pinMode(LATTE1_sieLPWM, OUTPUT);
+  
+  pinMode(LATTE2_ichRPWM, OUTPUT);
+  pinMode(LATTE2_ichLPWM, OUTPUT);
+  
+  // Taster mit internem Pullup-Widerstand
+  pinMode(TASTERsie, INPUT_PULLUP);
+  digitalWrite(TASTERsie, HIGH);       //LOW = gedrückt
+  pinMode(TASTERich, INPUT_PULLUP);
+  digitalWrite(TASTERich, HIGH);       //LOW = gedrückt
+
+  // Alle Motoren initial stoppen
+  alleMotorenStoppen();
+  
+  Serial.println("System bereit");
+}
+
+void loop() {
+
+  ArduinoOTA.handle();
+  Telnet();
+  espalexa.loop();
+  
+
+
+
+// Taste A = 011110000011001001010010
+// uralte = 100010001100010110011111
+  // RC Switch Daten empfangen
+
+  if (mySwitch.available()) {
+    unsigned long receivedValue = mySwitch.getReceivedValue();
+    unsigned int bitLength = mySwitch.getReceivedBitlength();
+    unsigned int protocol = mySwitch.getReceivedProtocol();
+    unsigned int delay = mySwitch.getReceivedDelay();
+    
+    // Nur 24-Bit Codes anzeigen
+    if (bitLength == 24) {
+      // Binärdarstellung erstellen
+      String binaryStr = "";
+      for (int i = 23; i >= 0; i--) {
+        binaryStr += (receivedValue >> i) & 1 ? "1" : "0";
+      }
+      
+      // Ausgabe über Telnet
+      String message = "Empfangen: " + String(receivedValue) + 
+                      " | Binär: " + binaryStr + 
+                      " | Protokoll: " + String(protocol) + 
+                      " | Bitlänge: " + String(bitLength) + "\n";
+      
+      TelnetMsg(message);
+    }
+    
+    mySwitch.resetAvailable();
+  }
+  
+  
+
+
+
+  unsigned long currentMillis = millis();
+
+  // // Regelmäßige Checks
+  if (currentMillis - lastWiFiCheck > 30000) {
+    checkWiFi();
+    lastWiFiCheck = currentMillis;
+  }
+
+  if (currentMillis - lastHeapCheck > 60000) {
+    checkMemHeap();
+    lastHeapCheck = currentMillis;
+  }
+
+  // Button handling alle 50ms
+  if (currentMillis - lastButtonCheck >= 50) {
+    handleButtonStateMachine();
+    lastButtonCheck = currentMillis;
+  }
+
+  resetIfNeeded();
+  checkProgramTimeout();
+  esp_task_wdt_reset(); // Watchdog zurücksetzen
+
+
+
+
+// bis Ende der loop folgt nun der part für Linearantriebe vom Bett
+
+
+  // Taster 1 überwachen sie
+  tasterVerarbeiten(TASTERsie, TASTERsieGedrueckt, TASTERsieLetzterZustand, 
+                    TASTERsieZeit, richtungLatte1, 
+                    LATTE1_sieRPWM, LATTE1_sieLPWM);
+  
+  // Taster 2 überwachen ich
+  tasterVerarbeiten(TASTERich, TASTERichGedrueckt, TASTERichLetzterZustand, 
+                    TASTERichZeit, richtungLatte2, 
+                    LATTE2_ichRPWM, LATTE2_ichLPWM);
+}
+//loop ende
+
+
+
+
+void handleButtonStateMachine() {
+  int TasterStatus = digitalRead(Taster);
+  unsigned long currentMillis = millis();
+
+  switch (buttonState) {
+    case BUTTON_IDLE:
+      if (TasterStatus == LOW) {
+        buttonPressStartTime = currentMillis;
+        buttonPressed = true;
+        buttonState = BUTTON_PRESSED;
+        TelnetMsg("Taster gedrückt");
+      }
+      break;
+
+    case BUTTON_PRESSED:
+      if (TasterStatus == HIGH) {
+        // Taster losgelassen
+        unsigned long pressDuration = currentMillis - buttonPressStartTime;
+        buttonPressed = false;
+        
+        if (pressDuration >= 1000 && pressDuration <= 2000) {
+          // Kurzer Druck (1-2 Sekunden)
+          buttonState = BUTTON_SHORT_PRESS;
+        } else if (pressDuration > 2000) {
+          // Langer Druck (>2 Sekunden)
+          buttonState = BUTTON_LONG_PRESS;
+        } else {
+          // Zu kurzer Druck (<1 Sekunde) - ignorieren
+          buttonState = BUTTON_IDLE;
+        }
+      } else {
+        // Taster immer noch gedrückt
+        unsigned long pressDuration = currentMillis - buttonPressStartTime;
+        
+        // Wenn länger als 2 Sekunden gedrückt und Programm läuft -> sofortiger Abbruch
+        if (pressDuration > 2000 && programRunning) {
+          TelnetMsg("Programmabbruch durch langen Tastendruck Zeile 281");
+          programRunning = false;
+          // alleRelayOff();
+          if (!waitMillis(100)) return;
+          //ESP.restart();
+          resetFunc();
+        }
+      }
+      break;
+
+    case BUTTON_SHORT_PRESS:
+      // Programm Programm starten nur wenn kein Programm läuft
+      if (!programRunning) {
+        TelnetMsg("3x Vorspülen mit anschließendem Nacht-Programm über Taster gestartet");
+        programRunning = true;         
+        lastProgramActivity = currentMillis;  
+        ManuellesProgramm();
+        programRunning = false;        
+        lastProgramActivity = currentMillis; // Aktivität aktualisieren
+      } else {
+        TelnetMsg("Programm läuft bereits - kann nicht gestartet werden");
+      }
+      buttonState = BUTTON_IDLE;
+      break;
+
+    case BUTTON_LONG_PRESS:
+      // // Nur Reset wenn kein Programm läuft
+      // if (!programRunning) {
+      //   TelnetMsg("Langer Tastendruck - Reset");
+      //   if (!waitMillis(100)) return;
+      //     //ESP.restart();
+      //     resetFunc();
+      // } else {
+      //   TelnetMsg("Langer Tastendruck während Programm - ignoriert");
+      // }
+      buttonState = BUTTON_IDLE;
+      break;
+  }
+}
+
+void resetIfNeeded() {
+  unsigned long currentMillis = millis();
+  
+  // Millis-Überlauf-Schutz
+  if (currentMillis < lastMillisReset) {
+    // Millis-Überlauf erkannt
+    TelnetMsg("Millis-Überlauf erkannt - Reset");
+    if (!waitMillis(100)) return;
+    //ESP.restart();
+    resetFunc();
+  }
+  
+  // Nach 2 Tagen ohne Programm resetten (wenn kein Programm läuft)
+  if (!programRunning) {
+    if (currentMillis - lastMillisReset > TWO_DAYS) {
+      TelnetMsg("Automatischer Reset nach 2 Tagen");
+      if (!waitMillis(100)) return;
+      //ESP.restart();
+      resetFunc();
+    }
+  }
+  
+  // Speicherüberwachung
+  if (ESP.getFreeHeap() < 10000) {  // Weniger als 10KB freier Speicher
+       TelnetMsg("Kritisch wenig Speicher - Reset");
+    if (!waitMillis(100)) return;
+    //ESP.restart();
+    resetFunc();
+  }
+}
+
+void checkProgramTimeout() {
+  unsigned long currentMillis = millis();
+  
+  // Nach 2 Tagen ohne Programmaktivität Neustart
+  if (!programRunning) {
+    if (currentMillis - lastProgramActivity > TWO_DAYS) {
+      TelnetMsg("2 Tage ohne Programmaktivität - Reset");
+      if (!waitMillis(100)) return;
+      //ESP.restart();
+      resetFunc();
+    }
+  }
+}
+
+// Millis-basierte Wartefunktion mit Taster-Überwachung
+bool waitMillis(unsigned long duration) {
+  unsigned long startTime = millis();
+  unsigned long lastCheck = startTime;
+  
+  while (millis() - startTime < duration) {
+    unsigned long currentMillis = millis();
+    
+    // Regelmäßige System-Checks
+    if (currentMillis - lastCheck >= 100) {
+      ArduinoOTA.handle();
+      Telnet();
+      espalexa.loop();
+      esp_task_wdt_reset();
+      lastCheck = currentMillis;
+      
+      // Taster-Überwachung während der Wartezeit
+      if (digitalRead(Taster) == LOW) {
+        unsigned long buttonStart = currentMillis;
+        while (digitalRead(Taster) == LOW) {
+          if (millis() - buttonStart > 2000) {
+            TelnetMsg("Programmabbruch durch langen Tastendruck");
+            resetFunc();
+            // return false;  // Abbruchsignal
+          }
+          delay(10);
+        }
+      }
+    }
+    
+    delay(10);
+  }
+  return true;  // Normal beendet
+}
+
+// Taster Programm - millis-basiert
+void ManuellesProgramm() {
+  if (!waitMillis(1000)) return;
+  TelnetMsg("1. Vorspülen Tastenkombi wird erzeugt (Dauer 15 Min)");
+  erstesVorspuelen();
+  if (!waitMillis(5000)) return;   // 5 Sekunden
+  TelnetMsg("");
+  TelnetMsg("2. Vorspülen Tastenkombi wird erzeugt (Dauer 15 Min)");
+  erstesVorspuelen();
+  if (!waitMillis(5000)) return;   // 5 Sekunden  
+  TelnetMsg("");
+  TelnetMsg("3. Vorspülen Tastenkombi wird erzeugt (Dauer 15 Min)");
+  erstesVorspuelen();
+  if (!waitMillis(5000)) return;   // 5 Sekunden    
+  TelnetMsg("");
+  TelnetMsg("4. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+  einmalVorspuelen();
+  if (!waitMillis(5000)) return;   // 5 Sekunden    
+  TelnetMsg("");
+  TelnetMsg("5. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+  einmalVorspuelen();
+  if (!waitMillis(5000)) return;   // 5 Sekunden    
+  TelnetMsg("");
+  TelnetMsg("6. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+  einmalVorspuelen();
+  if (!waitMillis(5000)) return;   // 5 Sekunden  
+  TelnetMsg("");
+  TelnetMsg("6x Vorspülen ENDE. Intensiv-Programm folgt...");  
+  TelnetMsg("");
+  einmalIntensivProgramm();
+}
+
+
+
+//100000010000001100001011 Duftspender 1 an
+//100000010000001100001100 Duftspender 1 aus
+void AlexaDuftspender1(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue()) {
+    mySwitch.send("100000010000001100001011");// Duftspender 1 an
+    if (!waitMillis(500)) return;
+    mySwitch.send("100000010000001100001011");// Duftspender 1 an    
+    if (!waitMillis(500)) return;    
+    mySwitch.send("100000010000001100001011");// Duftspender 1 an    
+    
+    TelnetMsg("");
+    TelnetMsg("Alexa: Duftspender 1 für 20 Sek an");  
+    if (!waitMillis(20000)) return;        // Sprühdauer
+
+    mySwitch.send("100000010000001100001100");// Duftspender 1 aus    
+    if (!waitMillis(500)) return;
+    mySwitch.send("100000010000001100001100");// Duftspender 1 aus    
+    if (!waitMillis(500)) return;    
+    mySwitch.send("100000010000001100001100");// Duftspender 1 aus     
+    TelnetMsg("Alexa: Duftspender 1 aus"); 
+  } else if (!d->getValue()) {
+  }
+}
+
+// 100000010000001100001101 Duftspender 2 an
+// 100000010000001100001110 Duftspender 2 aus
+void AlexaDuftspender2(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue()) {
+    mySwitch.send("100000010000001100001101");// Duftspender 2 an
+   
+    
+    // TelnetMsg("");
+    TelnetMsg("Alexa: Duftspender 2 für 6 Sek an");  
+    if (!waitMillis(6000)) return;        // Sprühdauer
+
+    mySwitch.send("100000010000001100001110");// Duftspender 2 aus    
+
+    TelnetMsg("Alexa: Duftspender 2 aus"); 
+  } else if (!d->getValue()) {
+  }
+}
+
+void AlexaMeinBettRunter(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue()) {
+  digitalWrite(LATTE2_ichLPWM, LOW);     // Links-Power LOW
+  digitalWrite(LATTE2_ichRPWM, HIGH);    // Rechts-Power HIGH
+  
+  if (!waitMillis(1000)) return;
+  
+  digitalWrite(LATTE2_ichLPWM, LOW);
+  digitalWrite(LATTE2_ichRPWM, LOW);     // Rechts-Power LOW
+  
+  TelnetMsg("");
+  TelnetMsg("Alexa: Fahre Packys Bett 1 Sek runter");
+  } else if (!d->getValue()) {
+  }
+}
+
+void AlexaMeinBettHoch(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue()) {
+  digitalWrite(LATTE2_ichLPWM, HIGH);
+  digitalWrite(LATTE2_ichRPWM, LOW);
+  
+  if (!waitMillis(1000)) return;
+  
+  digitalWrite(LATTE2_ichLPWM, LOW);
+  digitalWrite(LATTE2_ichRPWM, LOW); 
+  
+  TelnetMsg("");
+  TelnetMsg("Alexa: Fahre Packys Bett 1 Sek hoch");
+  } else if (!d->getValue()) {
+  }
+}
+
+void AlexaMeineSchlafposition(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue()) {
+  digitalWrite(LATTE2_ichLPWM, LOW);     // Links-Power LOW
+  digitalWrite(LATTE2_ichRPWM, HIGH);    // Rechts-Power HIGH
+  
+  if (!waitMillis(8000)) return;        // x Sek sollten reichen
+  
+  digitalWrite(LATTE2_ichLPWM, LOW);
+  digitalWrite(LATTE2_ichRPWM, LOW);     // Rechts-Power LOW
+
+  
+  //x Sek wieder hoch, liege so bequemer
+  digitalWrite(LATTE2_ichLPWM, HIGH);
+  digitalWrite(LATTE2_ichRPWM, LOW);
+  
+  if (!waitMillis(1500)) return;
+  
+  digitalWrite(LATTE2_ichLPWM, LOW);
+  digitalWrite(LATTE2_ichRPWM, LOW); 
+
+
+  
+  TelnetMsg("");
+  TelnetMsg("Alexa: Fahre Packys Schlafposition an");
+  } else if (!d->getValue()) {
+  }
+}
+
+void AlexaMeineTVposition(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue()) {
+  digitalWrite(LATTE2_ichLPWM, HIGH);
+  digitalWrite(LATTE2_ichRPWM, LOW);
+  
+  if (!waitMillis(4200)) return;         // x Sek sollten reichen
+  
+  digitalWrite(LATTE2_ichLPWM, LOW);
+  digitalWrite(LATTE2_ichRPWM, LOW); 
+  
+  TelnetMsg("");
+  TelnetMsg("Alexa: Fahre Packys TV-Position an");
+  } else if (!d->getValue()) {
+  }
+}
+
+
+void AlexaBettKatzenHeizungAussen(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue()) {
+  digitalWrite(HzgAußen, HIGH);
+  TelnetMsg("");
+  TelnetMsg("Alexa: Bett Katzen Heizung Außen für 15 Min an");
+  
+  if (!waitMillis(900000)) return;
+
+  digitalWrite(HzgAußen, LOW);
+  TelnetMsg("");
+  TelnetMsg("Alexa: Bett Katzen Heizung Außen an");
+  } else if (!d->getValue()) {
+  }
+}
+
+void AlexaBettKatzenHeizungMitte(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue()) {
+  digitalWrite(HzgMitte, HIGH);
+  TelnetMsg("");
+  TelnetMsg("Alexa: Bett Katzen Heizung Mitte für 15 Min an");
+  
+  if (!waitMillis(900000)) return;
+  
+  digitalWrite(HzgMitte, LOW);
+  TelnetMsg("");
+  TelnetMsg("Alexa: Bett Katzen Heizung Mitte aus");
+  } else if (!d->getValue()) {
+  }
+}
+
+void AlexaProgrammAbbrechen(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue()) {    
+    TelnetMsg("");
+    TelnetMsg("Alexa: ESP32 wird neugestartet und laufende Programme gelöscht");
+    resetFunc();
+  } else if (!d->getValue()) {
+  }
+}
+
+void AlexaTrockenfutter(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue()) {
+    mySwitch.send("100000010000001100000000");// Trockenfutter geben
+    TelnetMsg("");
+    TelnetMsg("Alexa: 1x Trockenfutter gegeben");
+  } else if (!d->getValue()) {
+  }
+}
+
+// case 1
+void AlexaAppProgramm(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue() && !programRunning) {
+    programRunning = true;          
+    lastProgramActivity = millis();
+
+    if (!waitMillis(1000)) {
+      programRunning = false;    
+      return;
+    }
+    
+    einmalAppProgramm();
+
+    // Reset nach 8 Stunden planen
+    TelnetMsg("Reset nach 8 Stunden geplant, da App Fernsteuerung aktiviert");
+    unsigned long resetTime = millis() + (8 * HOUR);
+
+    // Warten bis 8 Stunden vergangen sind oder Programm abgebrochen wird
+    while (millis() < resetTime && programRunning) {
+      if (!waitMillis(60000)) { // 1 Minute warten
+        programRunning = false;                 
+        return;
+      }
+      TelnetMsg("Warte auf Reset...");
+      esp_task_wdt_reset(); // Watchdog zurücksetzen
+    }
+    
+    if (programRunning) {
+      TelnetMsg("8 Stunden vergangen - führe Reset durch");
+      //ESP.restart();
+        resetFunc();
+    }
+
+    programRunning = false;                 
+  } else if (!d->getValue()) {
+  //   alleRelayOff();
+  }
+}
+
+
+// case 2
+void AlexalangeVorspuelen(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue() && !programRunning) {
+    programRunning = true;        
+    lastProgramActivity = millis();
+
+    if (!waitMillis(1000)) {
+      programRunning = false;                 
+      return;
+    }  
+    
+    TelnetMsg("");
+    TelnetMsg("3x Vorspülen gewählt");
+
+    if (!waitMillis(1000)) {
+      programRunning = false;                 
+      return;
+    }
+    TelnetMsg("   1. Vorspülen (Dauer 15 Min)");
+    erstesVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    TelnetMsg("   2. Vorspülen (Dauer 10 Min");
+    einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    TelnetMsg("   3. Vorspülen (Dauer 10 Min");
+    einmalVorspuelen();
+    TelnetMsg("***3x Vorspülen ENDE***");
+    programRunning = false;                 
+  } else if (!d->getValue()) {
+  //   alleRelayOff();
+  }
+}
+
+// case 3
+void AlexaVorUndAutoProgramm(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue() && !programRunning) {
+    programRunning = true;         
+    lastProgramActivity = millis();
+
+    if (!waitMillis(1000)) {
+      programRunning = false;                 
+      return;
+    }
+    TelnetMsg("");
+    TelnetMsg("6x Vorspülen und dann Automatikprogramm gewählt");
+
+    if (!waitMillis(1000)) {
+      programRunning = false;                 
+      return;
+    }
+    // TelnetMsg("1. Vorspülen (Dauer 15 Min)");
+    erstesVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    // TelnetMsg("2. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+        erstesVorspuelen();
+// einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    // TelnetMsg("3. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+        erstesVorspuelen();
+// einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }    // TelnetMsg("3. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+        erstesVorspuelen();
+// einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }    // TelnetMsg("3. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+        erstesVorspuelen();
+// einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    TelnetMsg("   5x Vorspülen ENDE");
+    TelnetMsg("");
+    TelnetMsg("Automatikprogramm wird gewählt");
+    einmalAutoProgramm();
+
+    if (!waitMillis(1000)) {
+      programRunning = false;                 
+      return;
+    }
+    TelnetMsg("");
+    TelnetMsg("***mehrmaliges Vorspülen und Automatikprogramm ENDE***");
+    programRunning = false;                 
+   } else if (!d->getValue()) {
+  //   alleRelayOff();
+   }
+}
+
+// case 4
+void AlexaVorUndEcoProgramm(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue() && !programRunning) {
+    programRunning = true;         
+    lastProgramActivity = millis();
+
+    if (!waitMillis(1000)) {
+      programRunning = false;                 
+      return;
+    }  
+    TelnetMsg("");
+    TelnetMsg("5x Vorspülen und dann Ecoprogramm gewählt");
+
+    if (!waitMillis(1000)) {
+      programRunning = false;                 
+      return;
+    }
+    // TelnetMsg("1. Vorspülen (Dauer 15 Min)");
+    erstesVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    // TelnetMsg("2. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+        erstesVorspuelen();
+// einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    // TelnetMsg("3. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+        erstesVorspuelen();
+// einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }    // TelnetMsg("4. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+        erstesVorspuelen();
+// einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }    // TelnetMsg("5. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+        erstesVorspuelen();
+// einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    TelnetMsg("");
+    TelnetMsg("5x Vorspülen ENDE");    
+    TelnetMsg("Ecoprogramm wird gewählt");
+    einmalEcoProgramm();
+    TelnetMsg("");
+    TelnetMsg("***mehrmaliges Vorspülen und Ecoprogramm ENDE***");
+    programRunning = false;                 
+   } else if (!d->getValue()) {
+  //   alleRelayOff();
+   }
+}
+
+// case 5
+void AlexaVorUndNachtProgramm(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue() && !programRunning) {
+    programRunning = true;         
+    lastProgramActivity = millis();
+
+    if (!waitMillis(1000)) {
+      programRunning = false;                 
+      return;
+    }
+    TelnetMsg("5x Vorspülen und dann Nachtprogramm gewählt");
+
+    if (!waitMillis(1000)) {
+      programRunning = false;                 
+      return;
+    }
+    // TelnetMsg("1. Vorspülen (Dauer 15 Min)");
+    erstesVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    // TelnetMsg("2. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+        erstesVorspuelen();
+// einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    // TelnetMsg("3. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+        erstesVorspuelen();
+// einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }    // TelnetMsg("4. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+        erstesVorspuelen();
+// einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }    // TelnetMsg("5. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+        erstesVorspuelen();
+// einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+    TelnetMsg("5x Vorspülen ENDE");
+    einmalNachtProgramm();
+    TelnetMsg("");
+    TelnetMsg("***mehrmaliges Vorspülen und Nachtprogramm ENDE***");
+    programRunning = false;                 
+   } else if (!d->getValue()) {
+  //   alleRelayOff();
+   }
+}
+
+// case 6
+void AlexaVorUndSchnellProgramm(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue() && !programRunning) {
+    programRunning = true;         
+    lastProgramActivity = millis();
+
+    if (!waitMillis(1000)) {
+      programRunning = false;                 
+      return;
+    }    
+    TelnetMsg("");
+    TelnetMsg("mehrmaliges Vorspülen und dann Schnellprogramm gewählt");
+
+    if (!waitMillis(1000)) {
+      programRunning = false;                 
+      return;
+    }
+       TelnetMsg("1. Vorspülen (Dauer 15 Min)");
+    erstesVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    TelnetMsg("2. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+    einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    TelnetMsg("3. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+    einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    TelnetMsg("3x Vorspülen ENDE");
+    einmalSchnellProgramm();
+    programRunning = false;                 
+   } else if (!d->getValue()) {
+  //   alleRelayOff();
+   }
+}
+
+// case 7
+void AlexaVorUndAppProgramm(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue() && !programRunning) {
+    programRunning = true;         
+    lastProgramActivity = millis();
+
+    if (!waitMillis(1000)) {
+      programRunning = false;                 
+      return;
+    }
+    TelnetMsg("*** mehrmaliges Vorspülen und dann App gewählt");
+
+    if (!waitMillis(1000)) {
+      programRunning = false;                 
+      return;
+    }
+    TelnetMsg("1. Vorspülen (Dauer 15 Min)");
+    erstesVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    TelnetMsg("2. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+    einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    TelnetMsg("3. Vorspülen Tastenkombi wird erzeugt (Dauer 10 Min)");
+    einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    TelnetMsg("3x Vorspülen ENDE");
+    einmalAppProgramm();
+    programRunning = false;                 
+   } else if (!d->getValue()) {
+  //   alleRelayOff();
+   }
+}
+
+// case 8
+void AlexaVorUndIntensivProgramm(EspalexaDevice* d) {
+  if (d == nullptr) return;
+
+  if (d->getValue() && !programRunning) {
+    programRunning = true;         
+    lastProgramActivity = millis();
+
+    if (!waitMillis(1000)) {
+      programRunning = false;                 
+      return;
+    }    
+    TelnetMsg("");
+    TelnetMsg("6x Vorspülen und dann Intensivprogramm gewählt");
+
+    if (!waitMillis(1000)) {
+      programRunning = false;                 
+      return;
+    }
+    TelnetMsg("   1. Vorspülen (Dauer 15 Min)");
+    erstesVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    TelnetMsg("   2. Vorspülen (Dauer 15 Min)");
+        erstesVorspuelen();
+// einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    TelnetMsg("   3. Vorspülen (Dauer 15 Min)");
+        erstesVorspuelen();
+// einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+    
+    TelnetMsg("   4. Vorspülen (Dauer 10 Min)");
+        erstesVorspuelen();
+// einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    TelnetMsg("    5. Vorspülen (Dauer 10 Min)");
+    einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    TelnetMsg("    6. Vorspülen (Dauer 10 Min)");
+    einmalVorspuelen();
+
+    if (!waitMillis(5000)) {    // 5 Sekunden
+      programRunning = false;                 
+      return;
+    }
+
+    TelnetMsg("6x Vorspülen ENDE");
+    TelnetMsg("");
+    einmalIntensivProgramm();
+    TelnetMsg("");
+    TelnetMsg("***mehrmaliges Vorspülen und Intensivprogramm ENDE***");
+    programRunning = false;                 
+   } else if (!d->getValue()) {
+  //   alleRelayOff();
+   }
+}
+
+// Programmabläufe an sich (millis-basiert)
+void erstesVorspuelen() {
+  if (!waitMillis(1000)) return;
+  TelnetMsg("        Beginn Tastenkombi für längeres Vorspülen");  
+  //TelnetMsg("**Beginn Tastenkombi für 1. Vorspülen");
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+
+  TelnetMsg("        Geschirrspüler eingeschaltet");
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("100000011000001101000000");// Nacht
+  TelnetMsg("        Nachtprogramm zum Vorspülen ausgewählt");
+  
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen  
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(1000)) return;
+  
+  TelnetMsg("        15 Min Vorspülen gestartet");
+  if (!waitMillis(900000)) return; // 15 Min
+
+ // 4 Sek Stopp drücken
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+
+  if (!waitMillis(4000)) return;
+
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen  
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  
+  TelnetMsg("        laufendes Vorspülen nach 15 Min geplant beendet...");
+  if (!waitMillis(2000)) return;
+  
+ // 4 Sek Power drücken
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+
+  if (!waitMillis(4000)) return;
+
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+
+  TelnetMsg("        Geschirrspüler ausgeschaltet");
+  if (!waitMillis(1000)) return;
+}
+
+void einmalVorspuelen() {
+  if (!waitMillis(1000)) return;
+  TelnetMsg("        Beginn Tastenkombi für kürzeres Vorspülen");
+
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  TelnetMsg("        Geschirrspüler wieder eingeschaltet");
+
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("100000011000001101000000");// Nacht
+  TelnetMsg("        Nachtprogramm zum Vorspülen ausgewählt");
+  
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen  
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(1000)) return;
+
+  TelnetMsg("        weiteres Vorspülen gestartet (Dauer 10 Min)");
+  if (!waitMillis(600000)) return; //10 Min
+
+  // 4 Sek Stopp drücken
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+
+  if (!waitMillis(4000)) return;
+
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen  
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+
+  TelnetMsg("        laufendes Vorspülen nach 10 Min geplant beendet...");
+  if (!waitMillis(2000)) return;
+  
+  // 4 Sek Power drücken
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+
+  if (!waitMillis(4000)) return;
+
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+
+  TelnetMsg("        Geschirrspüler ausgeschaltet");
+  if (!waitMillis(1000)) return;
+}
+
+void einmalAutoProgramm() {
+  if (!waitMillis(1000)) return;
+  TelnetMsg("        Beginn Tastenkombi für Automatikprogramm");
+
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+
+  TelnetMsg("        Geschirrspüler wieder eingeschaltet");
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("100100010000001100000100");// Automatik
+  TelnetMsg("        Automatikprogramm ausgewählt (Dauer 2:10 - 3:10 Std)");
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen  
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+
+  TelnetMsg("        Automatikprogramm gestartet");
+  if (!waitMillis(11400000)) return;
+  return;
+}
+
+void einmalEcoProgramm() {
+  if (!waitMillis(1000)) return;
+  TelnetMsg("        Beginn Tastenkombi für ECO-Programm");
+
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+
+  TelnetMsg("        Geschirrspüler wieder eingeschaltet");
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("100010010000001100001000");// Eco
+  TelnetMsg("        ECO-Programm ausgewählt (Dauer 4:30 Std)");
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen  
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+
+  TelnetMsg("        ECO-Programm gestartet");
+  if (!waitMillis(16200000)) return;
+  return;
+}
+
+void einmalNachtProgramm() {
+  if (!waitMillis(1000)) return;
+  TelnetMsg("        Beginn Tastenkombi für Nacht-Programm");
+
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+
+  TelnetMsg("        Geschirrspüler wieder eingeschaltet");
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("100000011000001101000000");// Nacht
+  TelnetMsg("        Nacht-Programm ausgewählt (Dauer 5:35 Std)");
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen  
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+
+  TelnetMsg("        Nacht-Programm gestartet");
+  if (!waitMillis(20400000)) return;
+  return;
+}
+
+void einmalSchnellProgramm() {
+  if (!waitMillis(1000)) return;
+  TelnetMsg("        Beginn Tastenkombi für 1h-Schnell-Programm");
+
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+
+  TelnetMsg("        Geschirrspüler wieder eingeschaltet");
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("100001010000001100010000");// Schnell
+  TelnetMsg("        Schnell-Programm ausgewählt (Dauer 1:00 Std)");
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen  
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+
+  TelnetMsg("        1h-Schnell-Programm gestartet");
+  if (!waitMillis(3600000)) return;
+  return;
+}
+
+void einmalAppProgramm() {
+  if (!waitMillis(1000)) return;
+  TelnetMsg("Beginn Tastenkombi für App-Remote-Programm");
+
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+
+  TelnetMsg("        Geschirrspüler wieder eingeschaltet");
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("100000010100001110000000");// App-Remote
+  TelnetMsg("_App-Remote-Programm ausgewählt");
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(500)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen  
+  if (!waitMillis(500)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+
+  TelnetMsg("        App-Remote-Programm gestartet");
+  if (!waitMillis(1000)) return;
+  return;
+}
+
+void einmalIntensivProgramm() {
+  if (!waitMillis(1000)) return;
+  TelnetMsg("        Beginn Tastenkombi für Intensiv-Programm");
+
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(700)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(700)) return;  
+  mySwitch.send("110000010000001100000001");// Power drücken
+  if (!waitMillis(700)) return;
+  mySwitch.send("110000010000001100000001");// Power drücken
+
+  if (!waitMillis(1500)) return;
+
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(700)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(700)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+  if (!waitMillis(700)) return;
+  mySwitch.send("000001000000000000000000");// Power loslassen
+
+  TelnetMsg("        Geschirrspüler wieder eingeschaltet");
+  if (!waitMillis(1500)) return;
+
+  mySwitch.send("100000110000001100100000");// Intensiv
+  TelnetMsg("        Intensiv-Programm ausgewählt (Dauer 2:50 Std)");
+  if (!waitMillis(1000)) return;
+
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(700)) return;
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(700)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+  if (!waitMillis(700)) return;  
+  mySwitch.send("100000010010001100000011");// Start drücken
+
+  if (!waitMillis(1500)) return;
+
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(700)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  if (!waitMillis(700)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen  
+  if (!waitMillis(700)) return;
+  mySwitch.send("000000001000000000000000");// Start loslassen
+  
+  TelnetMsg("        Intensiv-Programm gestartet");
+  if (!waitMillis(10200000)) return;
+  return;
+}
+
+
+
+
+// connect to wifi – returns true if successful or false if not
+  bool connectWifi(){
+  bool state = true;
+  int i = 0;
+  
+  WiFi.mode(WIFI_STA);  
+  WiFi.setTxPower(WIFI_POWER_17dBm);     // speziell dieser ESP32 C3 am Geschirrspüler hat sonst keinen Empfang 
+  WiFi.begin(ssid, password);
+  Serial.println("");
+  Serial.println("Connecting to WiFi");
+
+  Serial.println("");
+  if (state){
+    Serial.print("Connected to ");
+    Serial.println(ssid);
+    Serial.print("IP address: ");
+    Serial.println(WiFi.localIP());
+  }
+  else {
+    Serial.println("Connection failed.");
+  }
+  return state;
+}
+
+void TelnetMsg(String text)
+{
+  for(i = 0; i < MAX_TELNET_CLIENTS; i++)
+  {
+    if (TelnetClient[i] || TelnetClient[i].connected())
+    {
+      TelnetClient[i].println(text);
+    }
+  }
+  delay(10);  // to avoid strange characters left in buffer
+}
+      
+void Telnet()
+{
+  // Cleanup disconnected session
+  for(i = 0; i < MAX_TELNET_CLIENTS; i++)
+  {
+    if (TelnetClient[i] && !TelnetClient[i].connected())
+    {
+      //Serial.print("Client disconnected ... terminate session "); Serial.println(i+1); 
+      TelnetClient[i].stop();
+    }
+  }
+  
+  // Check new client connections
+  if (TelnetServer.hasClient())
+  {
+    ConnectionEstablished = false; // Set to false
+    
+    for(i = 0; i < MAX_TELNET_CLIENTS; i++)
+    {
+      // Serial.print("Checking telnet session "); Serial.println(i+1);
+      
+      // find free socket
+      if (!TelnetClient[i])
+      {
+        TelnetClient[i] = TelnetServer.available(); 
+        
+        Serial.print("New Telnet client connected to session "); Serial.println(i+1);
+        
+        TelnetClient[i].flush();  // clear input buffer, else you get strange characters
+        TelnetClient[i].println("Alexa 433Mhz Remote + Geschirrspüler Steuerung + Bett Antrieb(01.2026 Packy)");
+        TelnetClient[i].print("Millis since start: ");
+        TelnetClient[i].println(millis());
+        TelnetClient[i].print("Free Heap RAM: ");
+        TelnetClient[i].println(ESP.getFreeHeap());
+        TelnetClient[i].println("----------------------------------------------------------------");
+        
+        ConnectionEstablished = true; 
+        break;
+      }
+      else
+      {
+        // Serial.println("Session is in use");
+      }
+    }
+
+    if (ConnectionEstablished == false)
+    {
+      // Serial.println("No free sessions ... drop connection");
+      TelnetServer.available().stop();
+      // TelnetMsg("An other user cannot connect ... MAX_TELNET_CLIENTS limit is reached!");
+    }
+  }
+
+  for(i = 0; i < MAX_TELNET_CLIENTS; i++)
+  {
+    if (TelnetClient[i] && TelnetClient[i].connected())
+    {
+      if(TelnetClient[i].available())
+      { 
+        //get data from the telnet client
+        while(TelnetClient[i].available())
+        {
+          Serial.write(TelnetClient[i].read());
+        }
+      }
+    }
+  }
+}
+
+
+// Speicherverbrauch überwachen:
+void checkMemHeap() {
+  static unsigned long lastHeapCheck = 0;
+  if (millis() - lastHeapCheck > 60000) { // Alle 60 Sekunden
+    lastHeapCheck = millis();
+    TelnetMsg("Free Heap: " + String(ESP.getFreeHeap()));
+  }
+}
+
+
+
+// Reconnect if Wifi Connection lost
+void checkWiFi() {
+  static unsigned long lastCheck = 0;
+  if (millis() - lastCheck > 30000) { // Alle 30 Sekunden prüfen
+    lastCheck = millis();
+    if (WiFi.status() != WL_CONNECTED) {
+      TelnetMsg("WiFi lost, reconnecting...");
+      WiFi.disconnect();
+      WiFi.reconnect();
+      delay(1000);
+    }
+  }
+}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+// bis Ende folgt nun der part für Linearantriebe vom Bett
+
+
+void tasterVerarbeiten(int tasterPin, bool &tasterGedrueckt, bool &letzterZustand,
+                      unsigned long &tasterZeit, bool &richtung,
+                      int rpwmPin, int lpwmPin) {
+  
+  bool aktuellerZustand = digitalRead(tasterPin);
+  
+  // Taster wurde gedrückt (von HIGH auf LOW)
+  if (aktuellerZustand == LOW && letzterZustand == HIGH) {
+    tasterZeit = millis();
+    tasterGedrueckt = true;
+  }
+  
+  // Taster wurde losgelassen (von LOW auf HIGH)
+  if (aktuellerZustand == HIGH && letzterZustand == LOW) {
+    tasterGedrueckt = false;
+    motorStoppen(rpwmPin, lpwmPin);
+  }
+  
+  // Wenn Taster gedrückt ist und Debounce-Zeit abgelaufen
+  if (tasterGedrueckt && (millis() - tasterZeit > DEBOUNCE_ZEIT)) {
+    // Motor in aktuelle Richtung fahren
+    if (richtung) {
+      motorHochfahren(rpwmPin, lpwmPin);
+    } else {
+      motorRunterfahren(rpwmPin, lpwmPin);
+    }
+  }
+  
+  // Wenn Taster losgelassen wurde und vorher gedrückt war
+  if (aktuellerZustand == HIGH && letzterZustand == LOW) {
+    // Richtung für nächsten Druck umkehren
+    richtung = !richtung;
+    Serial.print("Richtung geändert: ");
+    Serial.println(richtung ? "HOCH" : "RUNTER");
+  }
+  
+  letzterZustand = aktuellerZustand;
+}
+
+void motorHochfahren(int rpwmPin, int lpwmPin) {
+  digitalWrite(rpwmPin, HIGH);
+  digitalWrite(lpwmPin, LOW);
+}
+
+void motorRunterfahren(int rpwmPin, int lpwmPin) {
+  digitalWrite(rpwmPin, LOW);
+  digitalWrite(lpwmPin, HIGH);
+}
+
+void motorStoppen(int rpwmPin, int lpwmPin) {
+  digitalWrite(rpwmPin, LOW);
+  digitalWrite(lpwmPin, LOW);
+}
+
+void alleMotorenStoppen() {
+  motorStoppen(LATTE1_sieRPWM, LATTE1_sieLPWM);
+  motorStoppen(LATTE2_ichRPWM, LATTE2_ichLPWM);
+}

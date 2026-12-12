@@ -1343,6 +1343,10 @@ switch:
             times: 24
             wait_time: 0s
 
+      # Kurze kooperative Pause, damit die Funkübertragung abgeschlossen ist
+      - delay: 100ms
+
+      # Schalter nach dem Senden sicher auf OFF setzen
       - switch.turn_off: rf_code_1s
 
 # ============================================================

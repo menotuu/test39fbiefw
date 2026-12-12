@@ -1298,6 +1298,36 @@ switch:
   # ----------------------------------------------------------
   # 433 MHz SENDER-Schalter Standheizung
   # ----------------------------------------------------------
+############  programmiercode für relay on
+  - platform: template
+    name: "433 MHz - Standheizung progr relais an" #an
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - remote_transmitter.transmit_rc_switch_raw:
+          code: "100000010000001100001111"   #relais on
+          protocol:
+            pulse_length: 320
+          repeat:
+            times: 3
+            wait_time: 0s
+
+############  programmiercode für relay ous
+  - platform: template
+    name: "433 MHz - Standheizung progr relais aus" #an
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - remote_transmitter.transmit_rc_switch_raw:
+          code: "100000010000001100010001"   #relais ous
+          protocol:
+            pulse_length: 320
+          repeat:
+            times: 3
+            wait_time: 0s
+
+
+            
 
   - platform: template
     name: "433 MHz - Standheizung an (3 Sekunden)" #an
@@ -1317,7 +1347,7 @@ switch:
       # Nicht blockierende Wartezeit von 3 Sekunden
       - delay: 3s
 
-      # Danach den Ausschaltcode senden
+      # Danach relais off senden
       - remote_transmitter.transmit_rc_switch_raw:
           code: "100000010000001100010001"    #relais off
           protocol:
@@ -1344,8 +1374,17 @@ switch:
             wait_time: 0s
 
       # Kurze kooperative Pause, damit die Funkübertragung abgeschlossen ist
-      - delay: 100ms
-
+      - delay: 500ms
+        
+      # Danach relais off senden
+      - remote_transmitter.transmit_rc_switch_raw:
+          code: "100000010000001100010001"    #relais off
+          protocol:
+            pulse_length: 320
+          repeat:
+            times: 24
+            wait_time: 0s
+            
       # Schalter nach dem Senden sicher auf OFF setzen
       - switch.turn_off: rf_code_1s
 

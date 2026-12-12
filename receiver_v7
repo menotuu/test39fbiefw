@@ -197,7 +197,7 @@ remote_receiver:
           // BRIEFKASTEN: EV1527, 24 Bit, Protokoll 1
           // Code 0x783252
           // --------------------------------------------------
-          if (x.protocol == 1 && x.code == 0x783252) {
+          if (x.protocol == 1 && x.code == 0b011110000011001001010010) {
             const uint32_t now = millis();
             id(briefkasten_last_rx_ms) = now;
 

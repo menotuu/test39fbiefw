@@ -174,8 +174,7 @@ remote_transmitter:
 
 deep_sleep:
   id: deep_sleep_control
-  # Zeitgesteuertes Aufwachen statt GPIO5-Interrupt: verhindert Pin-Doppelbelegung.
-  sleep_duration: 1h
+  # Aufwachen wird nach jedem Messlauf dynamisch auf die nächste volle Stunde gelegt.
 
 globals:
   - id: tx_done
@@ -402,9 +401,18 @@ interval:
             if (elapsed < 40000)
               return;
 
-            id(sleep_ms) = 1000;
+            // Auch ohne erreichbares BMS bis zur nächsten vollen Stunde schlafen.
+            auto retry_time = id(rtc_time).now();
+            if (retry_time.is_valid()) {
+              const uint32_t seconds_to_hour = 3600 - (retry_time.timestamp % 3600);
+              id(sleep_ms) = seconds_to_hour * 1000UL;
+              ESP_LOGW("rf_tx", "BMS nicht erreichbar. Neuer Versuch in %u Sekunden zur nächsten vollen Stunde.",
+                       seconds_to_hour);
+            } else {
+              id(sleep_ms) = 3600000UL;
+              ESP_LOGW("rf_tx", "BMS nicht erreichbar und RTC ungültig. Neuer Versuch in einer Stunde.");
+            }
             id(tx_done) = true;
-            ESP_LOGW("rf_tx", "BMS nicht erreichbar. Gehe schlafen.");
             return;
           }
 
@@ -717,12 +725,20 @@ interval:
             }
           }
 
-          // Restzeit bis zum nächsten Aufwachzyklus berechnen.
-          id(sleep_ms) = 1000;
+          // Nach dem ersten Messlauf immer an der nächsten vollen Stunde aufwachen.
+          // Die Berechnung erfolgt nach allen Funkübertragungen, damit sich deren
+          // Laufzeit nicht auf den nächsten Stundenzeitpunkt addiert.
+          auto schedule_time = id(rtc_time).now();
+          if (schedule_time.is_valid()) {
+            const uint32_t seconds_to_hour = 3600 - (schedule_time.timestamp % 3600);
+            id(sleep_ms) = seconds_to_hour * 1000UL;
+            ESP_LOGI("rf_tx", "Naechster Messzyklus in %u Sekunden zur naechsten vollen Stunde.",
+                     seconds_to_hour);
+          } else {
+            id(sleep_ms) = 3600000UL;
+            ESP_LOGW("rf_tx", "RTC ungueltig. Fallback: naechster Messzyklus in einer Stunde.");
+          }
           id(tx_done) = true;
-
-          ESP_LOGI("rf_tx",
-                   "Uebertragung abgeschlossen. Naechster Messzyklus nach einer Stunde.");
 
       - if:
           condition:
@@ -730,3 +746,4 @@ interval:
           then:
             - deep_sleep.enter:
                 id: deep_sleep_control
+                sleep_duration: !lambda "return id(sleep_ms);"

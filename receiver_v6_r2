@@ -1118,6 +1118,36 @@ switch:
     pin: GPIO0
     restore_mode: ALWAYS_ON
 
+  - platform: template
+    name: "433 MHz - Code 3 Sekunden"
+    id: rf_code_3s
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - remote_transmitter.transmit_rc_switch_raw:
+          code: "100000010000001100001111"
+          protocol:
+            pulse_length: 320
+          repeat:
+            times: 73
+            wait_time: 0s
+      - switch.turn_off: rf_code_3s
+
+  - platform: template
+    name: "433 MHz - Code 1 Sekunde"
+    id: rf_code_1s
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - remote_transmitter.transmit_rc_switch_raw:
+          code: "100000010000001100001111"
+          protocol:
+            pulse_length: 320
+          repeat:
+            times: 24
+            wait_time: 0s
+      - switch.turn_off: rf_code_1s
+
   # ----------------------------------------------------------
   # 868 MHz ALLGEMEINER SUCHSCANNER
   # ----------------------------------------------------------

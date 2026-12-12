@@ -651,7 +651,7 @@ remote_transmitter:
     number: GPIO3
     inverted: false
   carrier_duty_percent: 100%
-  non_blocking: false
+  non_blocking: true
 
 # ============================================================
 # GLOBALE VARIABLEN
@@ -1305,6 +1305,7 @@ switch:
     optimistic: true
     restore_mode: ALWAYS_OFF
     turn_on_action:
+      # Einschaltcode nur ca. 1 Sekunde senden
       - remote_transmitter.transmit_rc_switch_raw:
           code: "100000010000001100001111"   #relais on
           protocol:
@@ -1312,6 +1313,11 @@ switch:
           repeat:
             times: 24
             wait_time: 0s
+
+      # Nicht blockierende Wartezeit von 3 Sekunden
+      - delay: 3s
+
+      # Danach den Ausschaltcode senden
       - remote_transmitter.transmit_rc_switch_raw:
           code: "100000010000001100010001"    #relais off
           protocol:
@@ -1319,6 +1325,7 @@ switch:
           repeat:
             times: 24
             wait_time: 0s
+
       - switch.turn_off: rf_code_3s
 
   - platform: template
@@ -1327,6 +1334,7 @@ switch:
     optimistic: true
     restore_mode: ALWAYS_OFF
     turn_on_action:
+      # Nur den bisherigen Einschaltcode ca. 1 Sekunde senden
       - remote_transmitter.transmit_rc_switch_raw:
           code: "100000010000001100001111"         #relais on
           protocol:
@@ -1334,13 +1342,7 @@ switch:
           repeat:
             times: 24
             wait_time: 0s
-      - remote_transmitter.transmit_rc_switch_raw:
-          code: "100000010000001100010001"         #relais off
-          protocol:
-            pulse_length: 320
-          repeat:
-            times: 24
-            wait_time: 0s
+
       - switch.turn_off: rf_code_1s
 
 # ============================================================

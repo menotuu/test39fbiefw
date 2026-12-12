@@ -1312,6 +1312,13 @@ switch:
           repeat:
             times: 73
             wait_time: 0s
+      - remote_transmitter.transmit_rc_switch_raw:
+          code: "100000010000001100010001"
+          protocol:
+            pulse_length: 320
+          repeat:
+            times: 49
+            wait_time: 0s
       - switch.turn_off: rf_code_3s
 
   - platform: template
@@ -1326,6 +1333,13 @@ switch:
             pulse_length: 320
           repeat:
             times: 24
+            wait_time: 0s
+      - remote_transmitter.transmit_rc_switch_raw:
+          code: "100000010000001100010001"
+          protocol:
+            pulse_length: 320
+          repeat:
+            times: 49
             wait_time: 0s
       - switch.turn_off: rf_code_1s
 

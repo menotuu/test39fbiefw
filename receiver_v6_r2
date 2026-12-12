@@ -680,7 +680,12 @@ globals:
     restore_value: no
     initial_value: 'false'
 
-  - id: rf_code_start_ms
+  - id: rf_code_3s_start_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+
+  - id: rf_code_1s_start_ms
     type: uint32_t
     restore_value: no
     initial_value: '0'
@@ -1532,10 +1537,10 @@ script:
     mode: restart
     then:
       - lambda: |-
-          id(rf_code_start_ms) = millis();
+          id(rf_code_3s_start_ms) = millis();
       - while:
           condition:
-            lambda: 'return (uint32_t)(millis() - id(rf_code_start_ms)) < 3000UL;'
+            lambda: 'return (uint32_t)(millis() - id(rf_code_3s_start_ms)) < 3000UL;'
           then:
             - remote_transmitter.transmit_rc_switch_raw:
                 code: "100000010000001100001111"
@@ -1554,10 +1559,10 @@ script:
     mode: restart
     then:
       - lambda: |-
-          id(rf_code_start_ms) = millis();
+          id(rf_code_1s_start_ms) = millis();
       - while:
           condition:
-            lambda: 'return (uint32_t)(millis() - id(rf_code_start_ms)) < 1000UL;'
+            lambda: 'return (uint32_t)(millis() - id(rf_code_1s_start_ms)) < 1000UL;'
           then:
             - remote_transmitter.transmit_rc_switch_raw:
                 code: "100000010000001100001111"

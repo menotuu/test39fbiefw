@@ -1,9 +1,14 @@
-# Code-Version: v6-receiver-ha-history-r3
+# Code-Version: v7-receiver-ha-history-r3-mailbox
 esphome:
   name: c6-allinone
   friendly_name: C6 All-in-One v6 BMS + Funk r3
   comment: Geschirrspüler + 433MHz + JBD-BMS + 868MHz Scanner + Qundis wM-Bus
  # mit Sender für Standheizung
+  on_boot:
+    priority: -100
+    then:
+      - lambda: |-
+          id(briefkasten_status).publish_state("Geschlossen / OK / ruhend");
 
 esp32:
   board: esp32-c6-devkitc-1

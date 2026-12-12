@@ -680,6 +680,11 @@ globals:
     restore_value: no
     initial_value: 'false'
 
+  - id: rf_code_start_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: '0'
+
   - id: scan_active
     type: bool
     restore_value: no
@@ -1272,6 +1277,30 @@ switch:
           format: "QUNDIS wM-Bus beendet; CC1101-Grundkonfiguration wiederhergestellt"
 
   # ----------------------------------------------------------
+  # ZUSÄTZLICHE 433-MHz-CODE-SCHALTER
+  # ----------------------------------------------------------
+
+  - platform: template
+    name: "433 MHz - Code 3 Sekunden"
+    id: rf_code_3s
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - script.execute: rf_code_send_3s
+    turn_off_action:
+      - script.stop: rf_code_send_3s
+
+  - platform: template
+    name: "433 MHz - Code 1 Sekunde"
+    id: rf_code_1s
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+    turn_on_action:
+      - script.execute: rf_code_send_1s
+    turn_off_action:
+      - script.stop: rf_code_send_1s
+
+  # ----------------------------------------------------------
   # GESCHIRRSPÜLER
   # ----------------------------------------------------------
 
@@ -1494,6 +1523,50 @@ button:
 # ============================================================
 
 script:
+
+  # ----------------------------------------------------------
+  # 433-MHz-CODE 3 SEKUNDEN
+  # ----------------------------------------------------------
+
+  - id: rf_code_send_3s
+    mode: restart
+    then:
+      - lambda: |-
+          id(rf_code_start_ms) = millis();
+      - while:
+          condition:
+            lambda: 'return (uint32_t)(millis() - id(rf_code_start_ms)) < 3000UL;'
+          then:
+            - remote_transmitter.transmit_rc_switch_raw:
+                code: "100000010000001100001111"
+                protocol:
+                  pulse_length: 320
+                repeat:
+                  times: 1
+                  wait_time: 0s
+      - switch.turn_off: rf_code_3s
+
+  # ----------------------------------------------------------
+  # 433-MHz-CODE 1 SEKUNDE
+  # ----------------------------------------------------------
+
+  - id: rf_code_send_1s
+    mode: restart
+    then:
+      - lambda: |-
+          id(rf_code_start_ms) = millis();
+      - while:
+          condition:
+            lambda: 'return (uint32_t)(millis() - id(rf_code_start_ms)) < 1000UL;'
+          then:
+            - remote_transmitter.transmit_rc_switch_raw:
+                code: "100000010000001100001111"
+                protocol:
+                  pulse_length: 320
+                repeat:
+                  times: 1
+                  wait_time: 0s
+      - switch.turn_off: rf_code_1s
 
   # ----------------------------------------------------------
   # CC1101 ALLGEMEINER SUCHLAUF

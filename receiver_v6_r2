@@ -1306,18 +1306,18 @@ switch:
     restore_mode: ALWAYS_OFF
     turn_on_action:
       - remote_transmitter.transmit_rc_switch_raw:
-          code: "100000010000001100001111"
+          code: "100000010000001100001111"   #relais on
           protocol:
             pulse_length: 320
           repeat:
-            times: 73
+            times: 24
             wait_time: 0s
       - remote_transmitter.transmit_rc_switch_raw:
-          code: "100000010000001100010001"
+          code: "100000010000001100010001"    #relais off
           protocol:
             pulse_length: 320
           repeat:
-            times: 49
+            times: 24
             wait_time: 0s
       - switch.turn_off: rf_code_3s
 
@@ -1328,18 +1328,18 @@ switch:
     restore_mode: ALWAYS_OFF
     turn_on_action:
       - remote_transmitter.transmit_rc_switch_raw:
-          code: "100000010000001100001111"
+          code: "100000010000001100001111"         #relais on
           protocol:
             pulse_length: 320
           repeat:
             times: 24
             wait_time: 0s
       - remote_transmitter.transmit_rc_switch_raw:
-          code: "100000010000001100010001"
+          code: "100000010000001100010001"         #relais off
           protocol:
             pulse_length: 320
           repeat:
-            times: 49
+            times: 24
             wait_time: 0s
       - switch.turn_off: rf_code_1s
 

@@ -1,8 +1,9 @@
-# Code-Version: v6-receiver-ha-history-r2
+# Code-Version: v6-receiver-ha-history-r3
 esphome:
   name: c6-allinone
-  friendly_name: C6 All-in-One v6 BMS + Funk r2
+  friendly_name: C6 All-in-One v6 BMS + Funk r3
   comment: Geschirrspüler + 433MHz + JBD-BMS + 868MHz Scanner + Qundis wM-Bus
+ # mit Sender für Standheizung
 
 esp32:
   board: esp32-c6-devkitc-1
@@ -1276,7 +1277,7 @@ switch:
   # ----------------------------------------------------------
 
   - platform: template
-    name: "Geschirrspüler 433 MHz - 15 Minuten"
+    name: "433 MHz - Geschirrspüler 15 Minuten"
     id: rf_5min_switch
     optimistic: true
 
@@ -1295,11 +1296,11 @@ switch:
       - script.stop: rf_timeout
 
   # ----------------------------------------------------------
-  # 433 MHz SENDER-SCHALTER
+  # 433 MHz SENDER-Schalter Standheizung
   # ----------------------------------------------------------
 
   - platform: template
-    name: "433 MHz Sender - 3 Sekunden"
+    name: "433 MHz - Standheizung an (3 Sekunden)" #an
     id: rf_code_3s
     optimistic: true
     restore_mode: ALWAYS_OFF
@@ -1314,7 +1315,7 @@ switch:
       - switch.turn_off: rf_code_3s
 
   - platform: template
-    name: "433 MHz Sender - 1 Sekunde"
+    name: "433 MHz - Standheizung aus (1 Sekunde)"  #aus
     id: rf_code_1s
     optimistic: true
     restore_mode: ALWAYS_OFF
@@ -1346,7 +1347,7 @@ button:
             wait_time: 0s
 
   - platform: template
-    name: "433 MHz - Power"
+    name: "433 MHz - Geschirrspüler Power"
     on_press:
       - remote_transmitter.transmit_rc_switch_raw:
           code: "110000010000001100000001"
@@ -1365,7 +1366,7 @@ button:
             wait_time: 0s
 
   - platform: template
-    name: "433 MHz - Tür"
+    name: "433 MHz - Geschirrspüler Tür"
     on_press:
       - remote_transmitter.transmit_rc_switch_raw:
           code: "101000010000001100000010"
@@ -1376,7 +1377,7 @@ button:
             wait_time: 0s
 
   - platform: template
-    name: "433 MHz - Automatik"
+    name: "433 MHz - Geschirrspüler Automatik"
     on_press:
       - remote_transmitter.transmit_rc_switch_raw:
           code: "100100010000001100000100"
@@ -1387,7 +1388,7 @@ button:
             wait_time: 0s
 
   - platform: template
-    name: "433 MHz - Eco"
+    name: "433 MHz - Geschirrspüler Eco"
     on_press:
       - remote_transmitter.transmit_rc_switch_raw:
           code: "100010010000001100001000"
@@ -1398,7 +1399,7 @@ button:
             wait_time: 0s
 
   - platform: template
-    name: "433 MHz - 1h Schnell"
+    name: "433 MHz - Geschirrspüler 1h Schnell"
     on_press:
       - remote_transmitter.transmit_rc_switch_raw:
           code: "100001010000001100010000"
@@ -1409,7 +1410,7 @@ button:
             wait_time: 0s
 
   - platform: template
-    name: "433 MHz - Intensiv"
+    name: "433 MHz - Geschirrspüler Intensiv"
     on_press:
       - remote_transmitter.transmit_rc_switch_raw:
           code: "100000110000001100100000"
@@ -1420,7 +1421,7 @@ button:
             wait_time: 0s
 
   - platform: template
-    name: "433 MHz - Nacht"
+    name: "433 MHz - Geschirrspüler Nacht"
     on_press:
       - remote_transmitter.transmit_rc_switch_raw:
           code: "100000011000001101000000"
@@ -1431,7 +1432,7 @@ button:
             wait_time: 0s
 
   - platform: template
-    name: "433 MHz - App Remote"
+    name: "433 MHz - Geschirrspüler App Remote"
     on_press:
       - remote_transmitter.transmit_rc_switch_raw:
           code: "100000010100001110000000"
@@ -1442,7 +1443,7 @@ button:
             wait_time: 0s
 
   - platform: template
-    name: "433 MHz - Start"
+    name: "433 MHz - Geschirrspüler Start"
     on_press:
       - remote_transmitter.transmit_rc_switch_raw:
           code: "100000010010001100000011"
@@ -1461,7 +1462,7 @@ button:
             wait_time: 0s
 
   - platform: template
-    name: "433 MHz - Pause"
+    name: "433 MHz - Geschirrspüler Pause"
     on_press:
       - remote_transmitter.transmit_rc_switch_raw:
           code: "100000010010001100000011"

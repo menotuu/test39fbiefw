@@ -1,7 +1,7 @@
-# Code-Version: v7-receiver-ha-history-r4-mailbox
+# Code-Version: v7-receiver-ha-history-r0-mailbox
 esphome:
   name: c6-allinone
-  friendly_name: C6 All-in-One v6 BMS + Funk r4
+  friendly_name: C6 All-in-One v7 BMS + Funk r0
   comment: Geschirrspüler + 433MHz + JBD-BMS + 868MHz Scanner + Qundis wM-Bus
  # mit Sender für Standheizung
   on_boot:
@@ -56,8 +56,8 @@ captive_portal:
 # 100000010000001100001100 Duftspender 1 aus
 # 100000010000001100001101 Duftspender 2 an
 # 100000010000001100001110 Duftspender 2 aus
-# 100000010000001100001111 Mudiro Standheizung 2026 an
-# 100000010000001100010001 Mudiro Standheizung 2026 aus
+# 100000010000001100001111 Mudiro Standheizung 2026 relais an
+# 100000010000001100010001 Mudiro Standheizung 2026 relais aus
 # 100000010000001100010010
 # 100000010000001100010011
 # 100000010000001100010100
@@ -97,7 +97,7 @@ captive_portal:
 # 011010110101001011011110
 # 011010110101001011011111
 # 011010110101001011100000
-
+# 011110000011001001010010 Briefkastenklappe Fernbedienung
   
 # ============================================================
 # EXTERNE KOMPONENTE
@@ -1343,38 +1343,38 @@ switch:
   # 433 MHz SENDER-Schalter Standheizung
   # ----------------------------------------------------------
 ############  programmiercode für relay on
-  - platform: template
-    name: "433 MHz - Standheizung progr relais an" #an
-    optimistic: true
-    restore_mode: ALWAYS_OFF
-    turn_on_action:
-      - remote_transmitter.transmit_rc_switch_raw:
-          code: "100000010000001100001111"   #relais on
-          protocol:
-            pulse_length: 320
-          repeat:
-            times: 3
-            wait_time: 0s
+#  - platform: template
+#    name: "433 MHz - Standheizung progr relais an" #an
+#    optimistic: true
+#    restore_mode: ALWAYS_OFF
+#    turn_on_action:
+#      - remote_transmitter.transmit_rc_switch_raw:
+#          code: "100000010000001100001111"   #relais on
+#          protocol:
+#            pulse_length: 320
+#          repeat:
+#            times: 3
+#            wait_time: 0s
 
 ############  programmiercode für relay ous
+#  - platform: template
+#    name: "433 MHz - Standheizung progr relais aus" #an
+#    optimistic: true
+#    restore_mode: ALWAYS_OFF
+#    turn_on_action:
+#      - remote_transmitter.transmit_rc_switch_raw:
+#          code: "100000010000001100010001"   #relais ous
+#          protocol:
+#            pulse_length: 320
+#          repeat:
+#            times: 3
+#            wait_time: 0s
+
+
+  # Standheizung schaltet mit 3 Sek Tastendruck ein und aus
+
   - platform: template
-    name: "433 MHz - Standheizung progr relais aus" #an
-    optimistic: true
-    restore_mode: ALWAYS_OFF
-    turn_on_action:
-      - remote_transmitter.transmit_rc_switch_raw:
-          code: "100000010000001100010001"   #relais ous
-          protocol:
-            pulse_length: 320
-          repeat:
-            times: 3
-            wait_time: 0s
-
-
-            
-
-  - platform: template
-    name: "433 MHz - Standheizung an (3 Sekunden)" #an
+    name: "433 MHz - Standheizung an/aus"
     id: rf_code_3s
     optimistic: true
     restore_mode: ALWAYS_OFF
@@ -1401,36 +1401,6 @@ switch:
             wait_time: 0s
 
       - switch.turn_off: rf_code_3s
-
-  - platform: template
-    name: "433 MHz - Standheizung aus (1 Sekunde)"  #aus
-    id: rf_code_1s
-    optimistic: true
-    restore_mode: ALWAYS_OFF
-    turn_on_action:
-      # Nur den bisherigen Einschaltcode ca. 1 Sekunde senden
-      - remote_transmitter.transmit_rc_switch_raw:
-          code: "100000010000001100001111"         #relais on
-          protocol:
-            pulse_length: 320
-          repeat:
-            times: 24
-            wait_time: 0s
-
-      # Kurze kooperative Pause, damit die Funkübertragung abgeschlossen ist
-      - delay: 500ms
-        
-      # Danach relais off senden
-      - remote_transmitter.transmit_rc_switch_raw:
-          code: "100000010000001100010001"    #relais off
-          protocol:
-            pulse_length: 320
-          repeat:
-            times: 24
-            wait_time: 0s
-            
-      # Schalter nach dem Senden sicher auf OFF setzen
-      - switch.turn_off: rf_code_1s
 
 # ============================================================
 # 433 MHz SENDETASTEN

@@ -501,6 +501,12 @@ remote_receiver:
             case 20:
               id(jbd_cell_voltage_4).publish_state(raw_unsigned / 1000.0f);
               break;
+
+            case 21:
+              id(water_temperature).publish_state(raw_signed / 10.0f);
+              ESP_LOGI("JBD_RF", "Wassertemperatur: %.1f °C",
+                       raw_signed / 10.0f);
+              break;
           }
 
           // Nach dem letzten numerischen Messwert ist der Snapshot komplett.
@@ -982,6 +988,15 @@ sensor:
   - platform: template
     name: "JBD Temperatur 2"
     id: jbd_temp2
+    unit_of_measurement: "°C"
+    device_class: temperature
+    state_class: measurement
+    accuracy_decimals: 1
+    update_interval: never
+
+  - platform: template
+    name: "Wassertemperatur Standheizung"
+    id: water_temperature
     unit_of_measurement: "°C"
     device_class: temperature
     state_class: measurement

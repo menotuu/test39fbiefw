@@ -1,7 +1,7 @@
-# Code-Version: v7-receiver-ha-history-r0-mailbox
+# Code-Version: v7-receiver-ha-history-r5-mailbox
 esphome:
   name: c6-allinone
-  friendly_name: C6 All-in-One v7 BMS + Funk r0
+  friendly_name: C6 All-in-One v7 BMS + Funk r5
   comment: Geschirrspüler + 433MHz + JBD-BMS + 868MHz Scanner + Qundis wM-Bus
  # mit Sender für Standheizung
   on_boot:

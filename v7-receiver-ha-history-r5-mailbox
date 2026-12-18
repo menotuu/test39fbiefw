@@ -36,7 +36,7 @@ wifi:
   power_save_mode: none
   ap:
     ssid: C6-All-In-One-Funker-Fallback
-    password: "vUFR(e4[Zn"
+    password: ••••••••
 
 captive_portal:
 

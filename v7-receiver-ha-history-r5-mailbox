@@ -1169,7 +1169,7 @@ text_sensor:
 
       return {"VERALTET"};
   
-  # Standheizung: 3 bis 10 A und letzter BMS-Funkempfang höchstens 5 Minuten alt
+  # Standheizung: 3 bis 14 A und letzter BMS-Funkempfang unter 1 Minute alt
   - platform: template
     name: "Standheizung Status"
     id: standheizung_status
@@ -1182,12 +1182,12 @@ text_sensor:
       const uint32_t funk_alter_ms =
           (uint32_t)(millis() - id(jbd_last_rx_ms));
 
-      if (funk_alter_ms > 300000UL)
+      if (funk_alter_ms >= 60000UL)
         return {"Keine aktuellen Daten"};
 
       const float strom = id(jbd_current).state;
 
-      if (strom >= -10.0f && strom <= -3.0f)
+      if (strom >= -14.0f && strom <= -3.0f)
         return {"Standheizung läuft"};
 
       return {"Standheizung aus"};

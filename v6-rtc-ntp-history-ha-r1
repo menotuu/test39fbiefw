@@ -1,16 +1,16 @@
-# Code-Version: v6-rtc-ntp-history-ha-r1
+# Code-Version: v7-ntc-heater-continuous-rf
 
 substitutions:
   device_name: jbd-bms-v6-auto
   bms_mac: "A4:C1:37:53:FD:0F"
-  #bms_password: "224666"
+  #bms_password: !secret bms_password
 
   # Der DS3231 löst den stündlichen Weckzeitpunkt aus.
   # RTC-Zeitbasis: UTC; ESPHome stellt Europe/Berlin lokal dar.
 
 esphome:
   name: ${device_name}
-  friendly_name: JBD BMS v6 Autoakku r1
+  friendly_name: JBD BMS v7 Autoakku r3
   comment: JBD BLE zu 433MHz mit DS3231 Stundenwecker und Deep Sleep
   on_boot:
     priority: 200
@@ -95,6 +95,65 @@ esphome:
                      now.year, now.month, now.day_of_month,
                      now.hour, now.minute, now.second);
           }
+      # DS18B20 nach der ersten Messung einmalig beim Hochfahren protokollieren.
+      - delay: 6s
+      - if:
+          condition:
+            lambda: 'return id(water_temperature_ds).has_state();'
+          then:
+            - lambda: |-
+                const float value = id(water_temperature_ds).state;
+                ESP_LOGI("temperature", "Wassertemperatur beim Start: %.1f °C",
+                         value);
+
+                // Ein Temperaturtelegramm direkt nach jedem Aufwachen:
+                // damit stündlich im Normalbetrieb, ohne eigenes Aufwachintervall.
+                const float scaled = value * 10.0f;
+                if (!std::isfinite(value) ||
+                    scaled < -32768.0f || scaled > 32767.0f)
+                  return;
+
+                const int16_t raw = (int16_t) lroundf(scaled);
+                uint8_t packet[5] = {
+                  0xA5, 21,
+                  (uint8_t)(((uint16_t)raw) >> 8),
+                  (uint8_t)(((uint16_t)raw) & 0xFF),
+                  0
+                };
+
+                uint8_t crc = 0;
+                for (uint8_t i = 0; i < 4; i++) {
+                  crc ^= packet[i];
+                  for (uint8_t bit = 0; bit < 8; bit++) {
+                    if (crc & 0x80)
+                      crc = (uint8_t)((crc << 1) ^ 0x07);
+                    else
+                      crc = (uint8_t)(crc << 1);
+                  }
+                }
+                packet[4] = crc;
+
+                auto call = id(rf_tx).transmit();
+                auto *data = call.get_data();
+                data->item(4000, 4000);
+                for (uint8_t byte : packet) {
+                  for (int8_t bit = 7; bit >= 0; bit--) {
+                    if (byte & (1U << bit))
+                      data->item(800, 400);
+                    else
+                      data->item(400, 800);
+                  }
+                }
+                data->item(400, 10000);
+                call.set_send_times(3);
+                call.set_send_wait(50);
+                call.perform();
+                ESP_LOGI("rf_tx", "Wassertemperatur (ID 21) beim Aufwachen gesendet: %.1f °C", value);
+          else:
+            - logger.log:
+                level: WARN
+                tag: temperature
+                format: "DS18B20: Beim Start kein Temperaturwert verfügbar."
 
 esp32:
   variant: esp32c6
@@ -163,7 +222,7 @@ jbd_bms_ble:
   - id: jbd_bms
     ble_client_id: jbd_ble
     update_interval: 5s
-    password: "224666"
+    password: ••••••••
     auto_retrieve_hardware_version: true
 
 remote_transmitter:
@@ -172,10 +231,21 @@ remote_transmitter:
   carrier_duty_percent: 100%
   non_blocking: true
 
+one_wire:
+  - platform: gpio
+    pin: GPIO2
+    id: onewire_bus
+
 deep_sleep:
   id: deep_sleep_control
-  # Aufwachen wird nach jedem Messlauf dynamisch auf die nächste volle Stunde gelegt.
-
+  # PC817 an GPIO4: aktiv LOW. Weckt aus Deep Sleep und verhindert Schlaf,
+  # solange die Standheizung eingeschaltet ist.
+  wakeup_pin:
+    number: GPIO4
+    inverted: true
+    allow_other_uses: true
+  wakeup_pin_mode: KEEP_AWAKE
+  
 globals:
   - id: tx_done
     type: bool
@@ -208,19 +278,25 @@ globals:
     restore_value: no
     initial_value: "1000"
 
+  - id: heater_packet_sent
+    type: bool
+    restore_value: no
+    initial_value: "false"
 
-  # Letzte gueltige Werte fuer SOC-Sprungdiagnose ueber Deep Sleep hinweg.
-  - id: soc_diag_last_remaining
-    type: float
-    restore_value: yes
-    storage: flash
-    initial_value: "-1.0"
+  - id: next_tx_ms
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
 
-  - id: soc_diag_last_voltage
-    type: float
-    restore_value: yes
-    storage: flash
-    initial_value: "-1.0"
+  - id: history_hour_key
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+  - id: history_sent_day
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
 
   # 12 stündliche Messsätze: 12 Zeitstempel + 12 x 20 skalierte Messwerte.
   # Hex-kodierte Strings sind flash-restaurierbar; C++-Arrays sind es nicht.
@@ -332,7 +408,29 @@ sensor:
       id: bms_cell4
       name: "Zellspannung 4"
 
+  # DS18B20 an GPIO2
+  - platform: dallas_temp
+    one_wire_id: onewire_bus
+    id: water_temperature_ds
+    name: "Wassertemperatur"
+    update_interval: 5s
+    accuracy_decimals: 1
+
 binary_sensor:
+  - platform: gpio
+    id: heater_active
+    name: "Standheizung aktiv"
+    pin:
+      number: GPIO4
+      allow_other_uses: true
+      mode:
+        input: true
+        pullup: true
+      inverted: true
+    filters:
+      - delayed_on: 100ms
+      - delayed_off: 100ms
+
   - platform: jbd_bms_ble
     jbd_bms_ble_id: jbd_bms
 
@@ -404,9 +502,30 @@ interval:
             return;
 
           const uint32_t elapsed = millis();
+          const bool heater_on =
+              id(heater_active).has_state() && id(heater_active).state;
+
+          // Wenn die Heizung nach einer laufenden Sendung ausgeht:
+          // zurück zum normalen Stundenrhythmus.
+          if (id(heater_packet_sent) && !heater_on) {
+            auto stop_time = id(rtc_time).now();
+            if (stop_time.is_valid()) {
+              const uint32_t seconds_to_hour = 3600 - (stop_time.timestamp % 3600);
+              id(sleep_ms) = seconds_to_hour * 1000UL;
+            } else {
+              id(sleep_ms) = 3600000UL;
+            }
+            ESP_LOGI("rf_tx", "Standheizung AUS. Zurueck zum Stundenrhythmus.");
+            id(tx_done) = true;
+            return;
+          }
+
+          // Bei aktiver Heizung wird das vollständige Datenpaket fortlaufend
+          // wiederholt. Die Pause beginnt erst NACH dem fertig gesendeten Paket.
+          if (heater_on && (int32_t)(millis() - id(next_tx_ms)) < 0)
+            return;
 
           // Mindestens 30 Sekunden für BLE-Auslesen.
-          // Nach spätestens 40 Sekunden ohne BMS wird geschlafen.
           if (elapsed < 30000)
             return;
 
@@ -415,7 +534,14 @@ interval:
             if (elapsed < 40000)
               return;
 
-            // Auch ohne erreichbares BMS bis zur nächsten vollen Stunde schlafen.
+            if (heater_on) {
+              // Im Heizbetrieb wach bleiben und BMS-Verbindung weiter versuchen.
+              id(next_tx_ms) = millis() + 5000UL;
+              ESP_LOGW("rf_tx", "BMS noch nicht erreichbar. Neuer Versuch in 5 Sekunden; ESP bleibt wach.");
+              return;
+            }
+
+            // Ohne Standheizung bis zur nächsten vollen Stunde schlafen.
             auto retry_time = id(rtc_time).now();
             if (retry_time.is_valid()) {
               const uint32_t seconds_to_hour = 3600 - (retry_time.timestamp % 3600);
@@ -430,42 +556,9 @@ interval:
             return;
           }
 
-          ESP_LOGI("rf_tx", "BMS-Daten werden uebertragen");
-
-          // SOC-Plausibilitaetsdiagnose (zunaechst nur Log-Ausgabe, KEIN BLE-Schreibzugriff).
-          // Erkennt einen extremen Kapazitaetseinbruch, wenn die Packspannung
-          // gleichzeitig nicht passend abgesunken ist. Werte werden ueber Deep Sleep gesichert.
-          if (id(bms_remaining_capacity).has_state() &&
-              id(bms_total_voltage).has_state()) {
-            const float remaining_now = id(bms_remaining_capacity).state;
-            const float voltage_now = id(bms_total_voltage).state;
-
-            if (std::isfinite(remaining_now) && std::isfinite(voltage_now) &&
-                remaining_now >= 0.0f && remaining_now <= 360.0f &&
-                voltage_now >= 10.0f && voltage_now <= 16.0f) {
-              const float remaining_before = id(soc_diag_last_remaining);
-              const float voltage_before = id(soc_diag_last_voltage);
-
-              if (remaining_before >= 0.0f && voltage_before >= 10.0f &&
-                  (remaining_before - remaining_now) >= 90.0f &&
-                  voltage_now >= (voltage_before - 0.20f)) {
-                ESP_LOGW("SOC_DIAG",
-                         "UNPLAUSIBLER SOC-EINBRUCH: Restkapazitaet %.1f Ah -> %.1f Ah, Spannung %.3f V -> %.3f V. Keine automatische Korrektur ausgefuehrt.",
-                         remaining_before, remaining_now, voltage_before, voltage_now);
-              } else {
-                ESP_LOGI("SOC_DIAG",
-                         "Messpunkt: Restkapazitaet %.1f Ah, Packspannung %.3f V",
-                         remaining_now, voltage_now);
-              }
-
-              id(soc_diag_last_remaining) = remaining_now;
-              id(soc_diag_last_voltage) = voltage_now;
-            } else {
-              ESP_LOGW("SOC_DIAG", "Messwerte ausserhalb des erwarteten Bereichs; Diagnosepunkt verworfen.");
-            }
-          } else {
-            ESP_LOGW("SOC_DIAG", "Restkapazitaet oder Packspannung noch nicht verfuegbar; Diagnose uebersprungen.");
-          }
+          ESP_LOGI("rf_tx", heater_on
+                   ? "Standheizung EIN: BMS-Datenpaket wird gesendet"
+                   : "Standheizung AUS: Stunden-Datenpaket wird gesendet");
 
           // Telegramm:
           // A5 | Sensor-ID | Wert High | Wert Low | CRC-8
@@ -574,8 +667,12 @@ interval:
             ESP_LOGW("rtc", "Kein gültiger RTC-Zeitstempel; Messung wird ohne Zeitmarke gesendet.");
           }
 
-          // Aktuellen Messsatz dauerhaft im 12er-Ringpuffer sichern.
-          if (sample_time.is_valid()) {
+          // Höchstens einen Messsatz pro Stunde im 12er-Ringpuffer sichern.
+          // Bei dauerhaft aktivem Heizbetrieb läuft der Stundenverlauf weiter.
+          const uint32_t current_hour_key =
+              sample_time.is_valid() ? (sample_time.timestamp / 3600UL) : 0;
+          if (sample_time.is_valid() &&
+              current_hour_key != id(history_hour_key)) {
             const uint8_t slot = id(history_head);
             const uint16_t base = slot * 20;
             auto store_hex = [](std::string &buffer, size_t offset, uint32_t value, uint8_t digits) {
@@ -622,6 +719,7 @@ interval:
               id(history_count)++;
             ESP_LOGI("HISTORY", "Messsatz gespeichert: Slot %u, %u/12 vorhanden",
                      slot, id(history_count));
+            id(history_hour_key) = current_hour_key;
           }
 
           if (id(bms_total_voltage).has_state())
@@ -681,6 +779,8 @@ interval:
           if (id(bms_cell4).has_state())
             send_number(20, id(bms_cell4).state, 1000);
 
+          // Wassertemperatur wird separat und BMS-unabhängig übertragen.
+
           // STATUSWERTE
 
           send_binary(32, id(bms_online).state);
@@ -730,7 +830,8 @@ interval:
           // gespeicherten Stundenwerte senden. Europe/Berlin berücksichtigt CET/CEST.
           if (sample_time.is_valid() &&
               sample_time.hour == 3 && sample_time.minute == 0 &&
-              id(history_count) > 0) {
+              id(history_count) > 0 &&
+              (sample_time.timestamp / 86400UL) != id(history_sent_day)) {
             ESP_LOGI("HISTORY", "Starte Übertragung von %u historischen Messsätzen",
                      id(history_count));
             const uint8_t oldest =
@@ -772,9 +873,19 @@ interval:
               delay(9000);
               App.feed_wdt();
             }
+            id(history_sent_day) = sample_time.timestamp / 86400UL;
           }
 
-          // Nach dem ersten Messlauf immer an der nächsten vollen Stunde aufwachen.
+          // Im Heizbetrieb nach vollständigem Datenpaket erneut senden.
+          // Die Pause ist unabhängig von der Länge des gerade gesendeten Pakets.
+          id(heater_packet_sent) = true;
+          const bool heater_still_on =
+              id(heater_active).has_state() && id(heater_active).state;
+          if (heater_still_on) {
+            id(next_tx_ms) = millis();
+            ESP_LOGI("rf_tx", "Standheizung EIN: Datenpaket wird fortlaufend wiederholt.");
+          } else {
+            // Nach dem Messlauf immer an der nächsten vollen Stunde aufwachen.
           // Die Berechnung erfolgt nach allen Funkübertragungen, damit sich deren
           // Laufzeit nicht auf den nächsten Stundenzeitpunkt addiert.
           auto schedule_time = id(rtc_time).now();
@@ -787,7 +898,8 @@ interval:
             id(sleep_ms) = 3600000UL;
             ESP_LOGW("rf_tx", "RTC ungueltig. Fallback: naechster Messzyklus in einer Stunde.");
           }
-          id(tx_done) = true;
+            id(tx_done) = true;
+          }
 
       - if:
           condition:
@@ -796,3 +908,75 @@ interval:
             - deep_sleep.enter:
                 id: deep_sleep_control
                 sleep_duration: !lambda "return id(sleep_ms);"
+
+  # Temperatur-Log nur waehrend des ohnehin aktiven Heizbetriebs.
+  # Dieses Intervall weckt den ESP nicht aus Deep Sleep auf.
+  - interval: 60s
+    then:
+      - if:
+          condition:
+            lambda: return id(heater_active).has_state() && id(heater_active).state;
+          then:
+            - logger.log:
+                level: INFO
+                tag: temperatur
+                format: "Wassertemperatur: %.1f °C"
+                args: ["id(water_temperature_ds).state"]
+
+  # Im aktiven Heizbetrieb Temperatur einmal pro Minute senden.
+  # Der ESP bleibt dabei ohnehin wach; dieses Intervall weckt ihn nicht aus Deep Sleep.
+  - interval: 60s
+    then:
+      - if:
+          condition:
+            lambda: |-
+              return id(heater_active).has_state() &&
+                     id(heater_active).state &&
+                     id(water_temperature_ds).has_state();
+          then:
+            - lambda: |-
+                const float value = id(water_temperature_ds).state;
+                if (!std::isfinite(value))
+                  return;
+
+                const float scaled = value * 10.0f;
+                if (scaled < -32768.0f || scaled > 32767.0f)
+                  return;
+
+                const int16_t raw = (int16_t) lroundf(scaled);
+                uint8_t packet[5] = {
+                  0xA5, 21,
+                  (uint8_t)(((uint16_t)raw) >> 8),
+                  (uint8_t)(((uint16_t)raw) & 0xFF),
+                  0
+                };
+
+                uint8_t crc = 0;
+                for (uint8_t i = 0; i < 4; i++) {
+                  crc ^= packet[i];
+                  for (uint8_t bit = 0; bit < 8; bit++) {
+                    if (crc & 0x80)
+                      crc = (uint8_t)((crc << 1) ^ 0x07);
+                    else
+                      crc = (uint8_t)(crc << 1);
+                  }
+                }
+                packet[4] = crc;
+
+                auto call = id(rf_tx).transmit();
+                auto *data = call.get_data();
+                data->item(4000, 4000);
+                for (uint8_t byte : packet) {
+                  for (int8_t bit = 7; bit >= 0; bit--) {
+                    if (byte & (1U << bit))
+                      data->item(800, 400);
+                    else
+                      data->item(400, 800);
+                  }
+                }
+                data->item(400, 10000);
+                call.set_send_times(3);
+                call.set_send_wait(50);
+                call.perform();
+
+                ESP_LOGI("rf_tx", "Wassertemperatur (ID 21) minütlich im Heizbetrieb gesendet: %.1f °C", value);

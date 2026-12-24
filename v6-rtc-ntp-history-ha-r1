@@ -208,6 +208,20 @@ globals:
     restore_value: no
     initial_value: "1000"
 
+
+  # Letzte gueltige Werte fuer SOC-Sprungdiagnose ueber Deep Sleep hinweg.
+  - id: soc_diag_last_remaining
+    type: float
+    restore_value: yes
+    storage: flash
+    initial_value: "-1.0"
+
+  - id: soc_diag_last_voltage
+    type: float
+    restore_value: yes
+    storage: flash
+    initial_value: "-1.0"
+
   # 12 stündliche Messsätze: 12 Zeitstempel + 12 x 20 skalierte Messwerte.
   # Hex-kodierte Strings sind flash-restaurierbar; C++-Arrays sind es nicht.
   - id: history_values_hex
@@ -417,6 +431,41 @@ interval:
           }
 
           ESP_LOGI("rf_tx", "BMS-Daten werden uebertragen");
+
+          // SOC-Plausibilitaetsdiagnose (zunaechst nur Log-Ausgabe, KEIN BLE-Schreibzugriff).
+          // Erkennt einen extremen Kapazitaetseinbruch, wenn die Packspannung
+          // gleichzeitig nicht passend abgesunken ist. Werte werden ueber Deep Sleep gesichert.
+          if (id(bms_remaining_capacity).has_state() &&
+              id(bms_total_voltage).has_state()) {
+            const float remaining_now = id(bms_remaining_capacity).state;
+            const float voltage_now = id(bms_total_voltage).state;
+
+            if (std::isfinite(remaining_now) && std::isfinite(voltage_now) &&
+                remaining_now >= 0.0f && remaining_now <= 360.0f &&
+                voltage_now >= 10.0f && voltage_now <= 16.0f) {
+              const float remaining_before = id(soc_diag_last_remaining);
+              const float voltage_before = id(soc_diag_last_voltage);
+
+              if (remaining_before >= 0.0f && voltage_before >= 10.0f &&
+                  (remaining_before - remaining_now) >= 90.0f &&
+                  voltage_now >= (voltage_before - 0.20f)) {
+                ESP_LOGW("SOC_DIAG",
+                         "UNPLAUSIBLER SOC-EINBRUCH: Restkapazitaet %.1f Ah -> %.1f Ah, Spannung %.3f V -> %.3f V. Keine automatische Korrektur ausgefuehrt.",
+                         remaining_before, remaining_now, voltage_before, voltage_now);
+              } else {
+                ESP_LOGI("SOC_DIAG",
+                         "Messpunkt: Restkapazitaet %.1f Ah, Packspannung %.3f V",
+                         remaining_now, voltage_now);
+              }
+
+              id(soc_diag_last_remaining) = remaining_now;
+              id(soc_diag_last_voltage) = voltage_now;
+            } else {
+              ESP_LOGW("SOC_DIAG", "Messwerte ausserhalb des erwarteten Bereichs; Diagnosepunkt verworfen.");
+            }
+          } else {
+            ESP_LOGW("SOC_DIAG", "Restkapazitaet oder Packspannung noch nicht verfuegbar; Diagnose uebersprungen.");
+          }
 
           // Telegramm:
           // A5 | Sensor-ID | Wert High | Wert Low | CRC-8

@@ -52,89 +52,12 @@ esphome:
                          restored.hour, restored.minute, restored.second,
                          restored.is_valid() ? "ja" : "nein");
       - lambda: |-
-          // Nur ein neu gebautes Firmware-Image oder eine ungueltige RTC
-          // loest eine NTP-Synchronisierung aus.
-          // Der Build-Zeitstempel bleibt über Deep-Sleep-Neustarts hinweg gleich.
-          const std::string build_id = std::string(__DATE__) + " " + __TIME__;
-          if (id(last_synced_build) != build_id || id(rtc_was_invalid)) {
-            id(wifi_sync_required) = true;
-            ESP_LOGI("rtc", "Neue Firmware erkannt. Einmalige NTP-Synchronisierung wird gestartet.");
-          } else {
-            id(wifi_sync_required) = false;
-            ESP_LOGI("rtc", "Firmware bereits synchronisiert. RTC-Knopfzelle hält die Uhr; WLAN bleibt aus.");
-          }
-      - if:
-          condition:
-            lambda: return id(wifi_sync_required);
-          then:
-            - lambda: |-
-                id(ntp_sync_done) = false;
-                id(rtc_sync_verified) = false;
-            - wifi.enable:
-            - wait_until:
-                condition:
-                  wifi.connected:
-                timeout: 45s
-            - if:
-                condition:
-                  wifi.connected:
-                then:
-                  - wait_until:
-                      condition:
-                        lambda: return id(ntp_sync_done);
-                      timeout: 30s
-            - if:
-                condition:
-                  lambda: return id(ntp_sync_done);
-                then:
-                  - lambda: |-
-                      // NTP-Epoch vor dem RTC-Lesen sichern: ds3231.read_time()
-                      // stellt danach die ESP-Systemuhr auf den RTC-Wert um.
-                      id(ntp_sync_epoch) = id(sntp_time).utcnow().timestamp;
-                      auto ntp = id(sntp_time).utcnow();
-                      ESP_LOGI("rtc", "NTP VOR RTC-Schreiben (UTC): %04d-%02d-%02d %02d:%02d:%02d, Epoch=%u",
-                               ntp.year, ntp.month, ntp.day_of_month, ntp.hour, ntp.minute, ntp.second,
-                               (unsigned) id(ntp_sync_epoch));
-                  - ds3231.write_time:
-                      id: rtc_time
-                  - delay: 500ms
-                  - ds3231.read_time:
-                      id: rtc_time
-                  - lambda: |-
-                      auto rtc = id(rtc_time).utcnow();
-                      const int32_t diff = (int32_t)(rtc.timestamp - id(ntp_sync_epoch));
-                      ESP_LOGI("rtc", "DS3231 RUECKLESEN (UTC): %04d-%02d-%02d %02d:%02d:%02d, Epoch=%u",
-                               rtc.year, rtc.month, rtc.day_of_month, rtc.hour, rtc.minute, rtc.second,
-                               (unsigned) rtc.timestamp);
-                      ESP_LOGI("rtc", "RTC minus NTP: %+d Sekunden", diff);
-                      if (std::abs(diff) <= 3) {
-
-                        id(rtc_sync_verified) = true;
-
-                        ESP_LOGI("rtc", "RTC-Pruefung BESTANDEN: DS3231 stimmt innerhalb von 3 Sekunden mit NTP ueberein.");
-
-                      } else {
-
-                        id(rtc_sync_verified) = false;
-
-                        ESP_LOGE("rtc", "RTC-Pruefung FEHLGESCHLAGEN: DS3231 weicht um %+d Sekunden von NTP ab; Synchronisierung bleibt offen.", diff);
-
-                      }
-                else:
-                  - logger.log:
-                      level: WARN
-                      tag: rtc
-                      format: "NTP-Synchronisierung bei diesem Firmware-Build fehlgeschlagen. Vorhandene RTC-Zeit bleibt erhalten."
-            - lambda: |-
-                // Nur ein Versuch pro Firmware-Build: kein wiederholtes WLAN-Aufwachen
-                // bei jedem stündlichen Messzyklus, falls beim Flashen kein WLAN da war.
-                if (id(ntp_sync_done) && id(rtc_sync_verified)) {
-                  id(last_synced_build) = std::string(__DATE__) + " " + __TIME__;
-                  ESP_LOGI("rtc", "Firmware-Build nach erfolgreicher NTP- UND RTC-Ruecklesepruefung gespeichert.");
-                } else {
-                  ESP_LOGW("rtc", "Zeit-Synchronisierung nicht vollstaendig bestaetigt: Firmware-Build bleibt offen; erneuter NTP-Versuch beim naechsten Start.");
-                }
-            - wifi.disable:
+          // Keine Internet-Zeitquelle im Fahrzeug: Die korrekte Zeit kommt
+          // nach dem Flashen vom Windows-PC ueber USB und wird in die DS3231 geschrieben.
+          id(wifi_sync_required) = false;
+          id(ntp_sync_done) = false;
+          id(rtc_sync_verified) = false;
+          ESP_LOGI("rtc", "Offline-Betrieb: Zeitabgleich erfolgt ueber USB vom PC; kein NTP/WLAN erforderlich.");
       - delay: 250ms
       - lambda: |-
           auto now = id(rtc_time).now();
@@ -248,23 +171,6 @@ time:
     timezone: Europe/Berlin
     update_interval: never
 
-  - platform: sntp
-    id: sntp_time
-    timezone: Europe/Berlin
-    # Gesetzliche Zeit aus Deutschland direkt von der PTB (UTC(PTB)).
-    servers:
-      - ptbtime1.ptb.de
-      - ptbtime2.ptb.de
-      - ptbtime3.ptb.de
-    on_time_sync:
-      then:
-        - lambda: |-
-            id(ntp_sync_done) = true;
-            id(ntp_sync_epoch) = id(sntp_time).utcnow().timestamp;
-            auto ntp = id(sntp_time).utcnow();
-            ESP_LOGI("rtc", "SNTP synchronisiert (UTC): %04d-%02d-%02d %02d:%02d:%02d, Epoch=%u",
-                     ntp.year, ntp.month, ntp.day_of_month, ntp.hour, ntp.minute, ntp.second,
-                     (unsigned) id(ntp_sync_epoch));
 
 
 esp32_ble_tracker:
@@ -600,56 +506,48 @@ text_sensor:
     name: "USB PC Zeit"
     on_value:
       then:
+        - lambda: |-
+            // USB-PC-Zeit ist im Fahrzeug die einzige externe Zeitquelle.
+            const unsigned long long epoch_ms = strtoull(x.c_str(), nullptr, 10);
+            if (epoch_ms >= 1735689600000ULL && epoch_ms < 4102444800000ULL) {
+              timeval tv = {};
+              tv.tv_sec = (time_t)(epoch_ms / 1000ULL);
+              tv.tv_usec = (suseconds_t)((epoch_ms % 1000ULL) * 1000ULL);
+              if (settimeofday(&tv, nullptr) == 0) {
+                id(usb_time_expected_epoch) = (uint32_t)(epoch_ms / 1000ULL);
+                ESP_LOGI("usb_time", "PC-Zeit ueber USB gesetzt: Epoch=%u UTC",
+                         (unsigned)id(usb_time_expected_epoch));
+              } else {
+                id(usb_time_expected_epoch) = 0;
+                ESP_LOGE("usb_time", "settimeofday() fehlgeschlagen.");
+              }
+            } else {
+              id(usb_time_expected_epoch) = 0;
+              ESP_LOGE("usb_time", "USB-Zeit ausserhalb des erlaubten Bereichs.");
+            }
         - if:
             condition:
-              lambda: return !id(ntp_sync_done);
+              lambda: return id(usb_time_expected_epoch) > 0;
             then:
+              - ds3231.write_time:
+                  id: rtc_time
+              - delay: 500ms
+              - ds3231.read_time:
+                  id: rtc_time
               - lambda: |-
-                  const unsigned long long epoch_ms = strtoull(x.c_str(), nullptr, 10);
-                  if (epoch_ms >= 1735689600000ULL && epoch_ms < 4102444800000ULL) {
-                    timeval tv = {};
-                    tv.tv_sec = (time_t)(epoch_ms / 1000ULL);
-                    tv.tv_usec = (suseconds_t)((epoch_ms % 1000ULL) * 1000ULL);
-                    if (settimeofday(&tv, nullptr) == 0) {
-                      id(usb_time_expected_epoch) = (uint32_t)(epoch_ms / 1000ULL);
-                      ESP_LOGI("usb_time", "PC-Zeit ueber USB gesetzt: Epoch=%u UTC",
-                               (unsigned)id(usb_time_expected_epoch));
-                    } else {
-                      id(usb_time_expected_epoch) = 0;
-                      ESP_LOGE("usb_time", "settimeofday() fehlgeschlagen.");
-                    }
+                  auto rtc = id(rtc_time).utcnow();
+                  const int32_t diff = (int32_t)(rtc.timestamp - id(usb_time_expected_epoch));
+                  if (std::abs(diff) <= 3) {
+                    ESP_LOGI("usb_time", "USB_TIME_APPLIED: DS3231 geschrieben und geprueft; Abweichung %+d s.", diff);
                   } else {
-                    id(usb_time_expected_epoch) = 0;
-                    ESP_LOGE("usb_time", "USB-Zeit ausserhalb des erlaubten Bereichs.");
+                    ESP_LOGE("usb_time", "USB_TIME_VERIFY_FAILED: RTC-Abweichung %+d s.", diff);
                   }
-              - if:
-                  condition:
-                    lambda: return id(usb_time_expected_epoch) > 0;
-                  then:
-                    - ds3231.write_time:
-                        id: rtc_time
-                    - delay: 500ms
-                    - ds3231.read_time:
-                        id: rtc_time
-                    - lambda: |-
-                        auto rtc = id(rtc_time).utcnow();
-                        const int32_t diff = (int32_t)(rtc.timestamp - id(usb_time_expected_epoch));
-                        if (std::abs(diff) <= 3) {
-                          ESP_LOGI("usb_time", "USB_TIME_APPLIED: DS3231 geschrieben und geprueft; Abweichung %+d s.", diff);
-                        } else {
-                          ESP_LOGE("usb_time", "USB_TIME_VERIFY_FAILED: RTC-Abweichung %+d s.", diff);
-                        }
-                        id(usb_time_expected_epoch) = 0;
-                  else:
-                    - logger.log:
-                        level: ERROR
-                        tag: usb_time
-                        format: "USB-Zeit konnte nicht in die Systemuhr uebernommen werden."
+                  id(usb_time_expected_epoch) = 0;
             else:
               - logger.log:
-                  level: INFO
+                  level: ERROR
                   tag: usb_time
-                  format: "USB_TIME_IGNORED_NTP: NTP ist bereits synchronisiert; NTP-Zeit bleibt maßgeblich."
+                  format: "USB-Zeit konnte nicht in die Systemuhr uebernommen werden."
 
 interval:
   - interval: 1s

@@ -118,7 +118,12 @@ esphome:
             - lambda: |-
                 // Nur ein Versuch pro Firmware-Build: kein wiederholtes WLAN-Aufwachen
                 // bei jedem stündlichen Messzyklus, falls beim Flashen kein WLAN da war.
-                id(last_synced_build) = std::string(__DATE__) + " " + __TIME__;
+                if (id(ntp_sync_done)) {
+                  id(last_synced_build) = std::string(__DATE__) + " " + __TIME__;
+                  ESP_LOGI("rtc", "Firmware-Build nach erfolgreicher NTP-Synchronisierung gespeichert.");
+                } else {
+                  ESP_LOGW("rtc", "NTP fehlgeschlagen: Firmware-Build wird NICHT als synchronisiert markiert; erneuter Versuch beim naechsten Start.");
+                }
             - wifi.disable:
       - delay: 250ms
       - lambda: |-
@@ -236,10 +241,11 @@ time:
   - platform: sntp
     id: sntp_time
     timezone: Europe/Berlin
+    # Gesetzliche Zeit aus Deutschland direkt von der PTB (UTC(PTB)).
     servers:
-      - de.pool.ntp.org
-      - europe.pool.ntp.org
-      - pool.ntp.org
+      - ptbtime1.ptb.de
+      - ptbtime2.ptb.de
+      - ptbtime3.ptb.de
     on_time_sync:
       then:
         - lambda: |-

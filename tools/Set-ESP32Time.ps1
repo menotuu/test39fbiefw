@@ -25,6 +25,8 @@ if ([string]::IsNullOrWhiteSpace($Port)) {
 $serial = [System.IO.Ports.SerialPort]::new($Port, 115200, "None", 8, "One")
 $serial.ReadTimeout = 100
 $serial.WriteTimeout = 1000
+$serial.DtrEnable = $false
+$serial.RtsEnable = $false
 $serial.NewLine = "`n"
 
 try {

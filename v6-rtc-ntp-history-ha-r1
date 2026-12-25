@@ -67,7 +67,9 @@ esphome:
           condition:
             lambda: return id(wifi_sync_required);
           then:
-            - lambda: id(ntp_sync_done) = false;
+            - lambda: |-
+                id(ntp_sync_done) = false;
+                id(rtc_sync_verified) = false;
             - wifi.enable:
             - wait_until:
                 condition:
@@ -106,9 +108,17 @@ esphome:
                                (unsigned) rtc.timestamp);
                       ESP_LOGI("rtc", "RTC minus NTP: %+d Sekunden", diff);
                       if (std::abs(diff) <= 3) {
-                        ESP_LOGI("rtc", "RTC-Pruefung BESTANDEN: DS3231 stimmt mit NTP ueberein.");
+
+                        id(rtc_sync_verified) = true;
+
+                        ESP_LOGI("rtc", "RTC-Pruefung BESTANDEN: DS3231 stimmt innerhalb von 3 Sekunden mit NTP ueberein.");
+
                       } else {
-                        ESP_LOGE("rtc", "RTC-Pruefung FEHLGESCHLAGEN: DS3231 weicht um %+d Sekunden von NTP ab.", diff);
+
+                        id(rtc_sync_verified) = false;
+
+                        ESP_LOGE("rtc", "RTC-Pruefung FEHLGESCHLAGEN: DS3231 weicht um %+d Sekunden von NTP ab; Synchronisierung bleibt offen.", diff);
+
                       }
                 else:
                   - logger.log:
@@ -118,11 +128,11 @@ esphome:
             - lambda: |-
                 // Nur ein Versuch pro Firmware-Build: kein wiederholtes WLAN-Aufwachen
                 // bei jedem stündlichen Messzyklus, falls beim Flashen kein WLAN da war.
-                if (id(ntp_sync_done)) {
+                if (id(ntp_sync_done) && id(rtc_sync_verified)) {
                   id(last_synced_build) = std::string(__DATE__) + " " + __TIME__;
-                  ESP_LOGI("rtc", "Firmware-Build nach erfolgreicher NTP-Synchronisierung gespeichert.");
+                  ESP_LOGI("rtc", "Firmware-Build nach erfolgreicher NTP- UND RTC-Ruecklesepruefung gespeichert.");
                 } else {
-                  ESP_LOGW("rtc", "NTP fehlgeschlagen: Firmware-Build wird NICHT als synchronisiert markiert; erneuter Versuch beim naechsten Start.");
+                  ESP_LOGW("rtc", "Zeit-Synchronisierung nicht vollstaendig bestaetigt: Firmware-Build bleibt offen; erneuter NTP-Versuch beim naechsten Start.");
                 }
             - wifi.disable:
       - delay: 250ms
@@ -311,6 +321,11 @@ globals:
     initial_value: "false"
 
   - id: ntp_sync_done
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: rtc_sync_verified
     type: bool
     restore_value: no
     initial_value: "false"

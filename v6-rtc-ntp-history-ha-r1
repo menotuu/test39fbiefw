@@ -196,7 +196,11 @@ esp32:
     type: esp-idf
 
 external_components:
-  - source: github://menotuu/test39fbiefw@main#components
+  - source:
+      type: git
+      url: https://github.com/menotuu/test39fbiefw
+      ref: main
+      path: components
     components: [usb_time_sync]
     refresh: 1min
   - source: github://syssi/esphome-jbd-bms@main

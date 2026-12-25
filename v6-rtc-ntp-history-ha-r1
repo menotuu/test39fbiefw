@@ -18,10 +18,45 @@ esphome:
       - ds3231.read_time:
           id: rtc_time
       - lambda: |-
-          // Nur ein neu gebautes Firmware-Image löst eine NTP-Synchronisierung aus.
+          // Wenn die DS3231-Uhr ungueltig ist (z.B. Backupversorgung ausgefallen),
+          // wird sie offline aus dem Firmware-Buildzeitpunkt wiederhergestellt.
+          auto rtc_boot = id(rtc_time).now();
+          id(rtc_was_invalid) = !rtc_boot.is_valid();
+          if (id(rtc_was_invalid)) {
+            struct tm build_tm = {};
+            const std::string build_text = std::string(__DATE__) + " " + __TIME__;
+            char *parsed = strptime(build_text.c_str(), "%b %d %Y %H:%M:%S", &build_tm);
+            if (parsed != nullptr) {
+              const time_t build_epoch = timegm(&build_tm);
+              timeval tv = {};
+              tv.tv_sec = build_epoch + (millis() / 1000UL);
+              settimeofday(&tv, nullptr);
+              ESP_LOGW("rtc", "DS3231 ungueltig. Systemzeit offline aus Buildzeit wiederhergestellt: %s UTC", build_text.c_str());
+            } else {
+              ESP_LOGE("rtc", "Buildzeit konnte nicht gelesen werden; RTC bleibt ungueltig.");
+            }
+          }
+      - if:
+          condition:
+            lambda: return id(rtc_was_invalid) && id(rtc_time).now().is_valid();
+          then:
+            - ds3231.write_time:
+                id: rtc_time
+            - delay: 500ms
+            - ds3231.read_time:
+                id: rtc_time
+            - lambda: |-
+                auto restored = id(rtc_time).now();
+                ESP_LOGW("rtc", "Offline-Wiederherstellung DS3231: %04d-%02d-%02d %02d:%02d:%02d (valid=%s)",
+                         restored.year, restored.month, restored.day_of_month,
+                         restored.hour, restored.minute, restored.second,
+                         restored.is_valid() ? "ja" : "nein");
+      - lambda: |-
+          // Nur ein neu gebautes Firmware-Image oder eine ungueltige RTC
+          // loest eine NTP-Synchronisierung aus.
           // Der Build-Zeitstempel bleibt über Deep-Sleep-Neustarts hinweg gleich.
           const std::string build_id = std::string(__DATE__) + " " + __TIME__;
-          if (id(last_synced_build) != build_id) {
+          if (id(last_synced_build) != build_id || id(rtc_was_invalid)) {
             id(wifi_sync_required) = true;
             ESP_LOGI("rtc", "Neue Firmware erkannt. Einmalige NTP-Synchronisierung wird gestartet.");
           } else {
@@ -253,6 +288,11 @@ globals:
     initial_value: "false"
 
   - id: wifi_sync_required
+    type: bool
+    restore_value: no
+    initial_value: "false"
+
+  - id: rtc_was_invalid
     type: bool
     restore_value: no
     initial_value: "false"

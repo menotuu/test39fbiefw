@@ -5,7 +5,7 @@ param(
 $ErrorActionPreference = "Stop"
 
 # Select the ESP32-C6 USB Serial/JTAG COM port.
-$ports = [System.IO.Ports.SerialPort]::GetPortNames() | Sort-Object
+$ports = @([System.IO.Ports.SerialPort]::GetPortNames() | Sort-Object)
 if ([string]::IsNullOrWhiteSpace($Port)) {
     if ($ports.Count -eq 1) {
         $Port = $ports[0]

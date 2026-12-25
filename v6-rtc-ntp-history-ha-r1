@@ -395,12 +395,12 @@ globals:
     restore_value: no
     initial_value: "false"
 
-  # Einmalige Wiederherstellung des bereits bekannten SOC vor dem ersten normalen Vergleich.
-  - id: soc_diag_recovery_done
-    type: bool
+  # SOC-Abgleich einmal je Firmware-Build; der Build-Zeitstempel bleibt ueber Deep Sleep erhalten.
+  - id: soc_diag_last_calibration_build
+    type: std::string
     restore_value: yes
     storage: flash
-    initial_value: "false"
+    initial_value: '""'
 
 sensor:
   - platform: jbd_bms_ble
@@ -692,82 +692,127 @@ interval:
             return;
           }
 
-          // JBD-SOC-Wiederherstellung und anschliessende Sprungkorrektur ueber Register 0xE0.
-          // Zuerst wird ein bereits vorhandener 0-Ah-Fehler einmalig auf den zuletzt bekannten
-          // plausiblen Wert 234 Ah zurueckgesetzt. Danach gilt die normale 50-Ah-Sprungerkennung.
-          if (!id(soc_diag_recovery_done) &&
+          // Einmaliger SOC-Abgleich je Firmware-Build anhand der mittleren Zellspannung.
+          // Arbeitsannahme: 300 Ah nutzbare Packkapazitaet (noch nicht durch Kapazitaetstest bestaetigt).
+          const std::string soc_build_id = std::string(__DATE__) + " " + __TIME__;
+          if (id(soc_diag_last_calibration_build) != soc_build_id &&
               !id(soc_diag_write_attempted) &&
               id(bms_remaining_capacity).has_state() &&
               id(bms_total_voltage).has_state() &&
-              id(bms_min_cell).has_state() &&
+              id(bms_average_cell).has_state() &&
               id(bms_nominal_capacity).has_state() &&
               id(bms_current).has_state() &&
               id(bms_operation_status).has_state()) {
-            id(soc_diag_write_attempted) = true;
 
             const float remaining_now = id(bms_remaining_capacity).state;
-            const float voltage_now = id(bms_total_voltage).state;
-            const float min_cell_now = id(bms_min_cell).state;
+            const float pack_voltage_now = id(bms_total_voltage).state;
+            const float cell_voltage_now = id(bms_average_cell).state;
             const float nominal_now = id(bms_nominal_capacity).state;
             const float current_now = id(bms_current).state;
-            const float recovery_capacity = 234.0f;
 
-            if (std::isfinite(remaining_now) && std::isfinite(voltage_now) &&
-                std::isfinite(min_cell_now) && std::isfinite(nominal_now) &&
+            // Nicht waehrend Laden/Entladen kalibrieren. Beim naechsten Aufwachen erneut versuchen.
+            if (std::isfinite(remaining_now) && std::isfinite(pack_voltage_now) &&
+                std::isfinite(cell_voltage_now) && std::isfinite(nominal_now) &&
                 std::isfinite(current_now) &&
-                remaining_now <= 5.0f &&
-                voltage_now >= 12.8f && voltage_now <= 16.0f &&
-                min_cell_now >= 3.20f &&
-                nominal_now >= 300.0f && nominal_now <= 400.0f &&
+                remaining_now >= 0.0f && remaining_now <= 500.0f &&
+                pack_voltage_now >= 10.0f && pack_voltage_now <= 16.0f &&
+                cell_voltage_now >= 2.5f && cell_voltage_now <= 3.65f &&
+                nominal_now >= 100.0f && nominal_now <= 500.0f &&
                 fabsf(current_now) <= 5.0f) {
 
-              // JBD meldet im Statusbit 0x80 die Kapazitaetseinheit:
-              // gesetzt = 0,1 Ah pro Registereinheit; sonst = 0,01 Ah.
-              const bool unit_100mAh =
-                  id(bms_operation_status).state.find("100mA/100mAh units") != std::string::npos;
-              const float register_scale = unit_100mAh ? 0.1f : 0.01f;
-              const uint32_t recovery_raw =
-                  (uint32_t) lroundf(recovery_capacity / register_scale);
+              // Ruhespannungs-Tabelle: Spannung pro Zelle -> SOC.
+              // Zwischenwerte werden linear interpoliert, ausserhalb wird begrenzt.
+              static const float table_voltage[] = {
+                2.800f, 3.100f, 3.200f, 3.220f, 3.250f, 3.260f,
+                3.274f, 3.300f, 3.320f, 3.350f, 3.400f
+              };
+              static const float table_soc[] = {
+                0.0f, 10.0f, 20.0f, 30.0f, 40.0f, 50.0f,
+                62.0f, 70.0f, 80.0f, 90.0f, 100.0f
+              };
 
-              if (recovery_raw <= 65535UL) {
-                ESP_LOGW("SOC_DIAG",
-                         "EINMALIGE SOC-WIEDERHERSTELLUNG: %.1f Ah gemeldet, Zellminimum %.3f V, Batteriespannung %.3f V. Schreibe 234 Ah nach 0xE0 (Rohwert %u).",
-                         remaining_now, min_cell_now, voltage_now, (unsigned) recovery_raw);
+              float soc_percent = 0.0f;
+              if (cell_voltage_now <= table_voltage[0]) {
+                soc_percent = table_soc[0];
+              } else if (cell_voltage_now >= table_voltage[10]) {
+                soc_percent = table_soc[10];
+              } else {
+                for (size_t i = 0; i < 10; i++) {
+                  if (cell_voltage_now >= table_voltage[i] &&
+                      cell_voltage_now <= table_voltage[i + 1]) {
+                    const float fraction =
+                        (cell_voltage_now - table_voltage[i]) /
+                        (table_voltage[i + 1] - table_voltage[i]);
+                    soc_percent = table_soc[i] +
+                        fraction * (table_soc[i + 1] - table_soc[i]);
+                    break;
+                  }
+                }
+              }
 
-                if (id(jbd_bms).write_register(0xE0, (uint16_t) recovery_raw)) {
-                  delay(1200);
-                  id(jbd_bms).update();
-                  delay(1800);
+              const float estimated_capacity_ah = 300.0f * soc_percent / 100.0f;
+              const float difference_ah = fabsf(estimated_capacity_ah - remaining_now);
 
-                  if (id(bms_remaining_capacity).has_state() &&
-                      fabsf(id(bms_remaining_capacity).state - recovery_capacity) <= 2.0f) {
-                    id(soc_diag_recovery_done) = true;
-                    id(soc_diag_last_remaining) = id(bms_remaining_capacity).state;
-                    id(soc_diag_last_voltage) = id(bms_total_voltage).state;
-                    ESP_LOGI("SOC_DIAG",
-                             "EINMALIGE SOC-WIEDERHERSTELLUNG BESTAETIGT: Restkapazitaet %.1f Ah.",
-                             id(bms_remaining_capacity).state);
+              if (difference_ah < 10.0f) {
+                // Kein Schreibzugriff noetig: diesen Build als abgeglichen markieren.
+                id(soc_diag_last_calibration_build) = soc_build_id;
+                id(soc_diag_last_remaining) = remaining_now;
+                id(soc_diag_last_voltage) = pack_voltage_now;
+                ESP_LOGI("SOC_DIAG",
+                         "SOC-Build-Abgleich: keine Korrektur. Zellmittel %.3f V = %.1f%% / %.1f Ah; BMS %.1f Ah (Differenz %.1f Ah).",
+                         cell_voltage_now, soc_percent, estimated_capacity_ah,
+                         remaining_now, difference_ah);
+              } else {
+                // JBD-Statusbit 0x80 bestimmt die Einheit von Register 0xE0.
+                const bool unit_100mAh =
+                    id(bms_operation_status).state.find("100mA/100mAh units") != std::string::npos;
+                const float register_scale = unit_100mAh ? 0.1f : 0.01f;
+                const uint32_t target_raw =
+                    (uint32_t) lroundf(estimated_capacity_ah / register_scale);
+
+                if (target_raw <= 65535UL) {
+                  id(soc_diag_write_attempted) = true;
+                  ESP_LOGW("SOC_DIAG",
+                           "SOC-Build-Korrektur: Zellmittel %.3f V = %.1f%% / %.1f Ah; BMS meldet %.1f Ah. Schreibe 0xE0 Rohwert %u.",
+                           cell_voltage_now, soc_percent, estimated_capacity_ah,
+                           remaining_now, (unsigned) target_raw);
+
+                  if (id(jbd_bms).write_register(0xE0, (uint16_t) target_raw)) {
+                    delay(1200);
+                    id(jbd_bms).update();
+                    delay(1800);
+
+                    if (id(bms_remaining_capacity).has_state() &&
+                        fabsf(id(bms_remaining_capacity).state - estimated_capacity_ah) <= 2.0f) {
+                      id(soc_diag_last_calibration_build) = soc_build_id;
+                      id(soc_diag_last_remaining) = id(bms_remaining_capacity).state;
+                      id(soc_diag_last_voltage) = id(bms_total_voltage).state;
+                      ESP_LOGI("SOC_DIAG",
+                               "SOC-Build-Korrektur BESTAETIGT: BMS-Restkapazitaet %.1f Ah.",
+                               id(bms_remaining_capacity).state);
+                    } else {
+                      ESP_LOGE("SOC_DIAG",
+                               "SOC-Build-Korrektur NICHT bestaetigt: Soll %.1f Ah, Ruecklesewert %.1f Ah. Neuer Versuch beim naechsten Aufwachen.",
+                               estimated_capacity_ah,
+                               id(bms_remaining_capacity).has_state()
+                                 ? id(bms_remaining_capacity).state : -1.0f);
+                    }
                   } else {
-                    ESP_LOGE("SOC_DIAG",
-                             "SOC-WIEDERHERSTELLUNG NICHT BESTAETIGT: Soll 234 Ah, Ruecklesewert %.1f Ah. Neuer Versuch beim naechsten Aufwachen.",
-                             id(bms_remaining_capacity).has_state()
-                               ? id(bms_remaining_capacity).state : -1.0f);
+                    ESP_LOGE("SOC_DIAG", "BLE konnte den SOC-Schreibbefehl fuer 0xE0 nicht annehmen.");
                   }
                 } else {
-                  ESP_LOGE("SOC_DIAG", "BLE konnte den Wiederherstellungsbefehl fuer 0xE0 nicht annehmen.");
+                  ESP_LOGE("SOC_DIAG", "SOC-Zielwert passt nicht in das 16-Bit-Register 0xE0.");
                 }
-              } else {
-                ESP_LOGE("SOC_DIAG", "234-Ah-Wiederherstellungswert passt nicht in das 16-Bit-Register 0xE0.");
               }
             } else {
               ESP_LOGW("SOC_DIAG",
-                       "Einmalige 234-Ah-Wiederherstellung aus Sicherheitsgruenden uebersprungen: Rest %.1f Ah, Pack %.3f V, Zellminimum %.3f V, Strom %.2f A, Nennkapazitaet %.1f Ah.",
-                       remaining_now, voltage_now, min_cell_now, current_now, nominal_now);
+                       "SOC-Build-Abgleich vertagt: Messwerte ungueltig oder Strom %.2f A ueber 5 A. Neuer Versuch beim naechsten Aufwachen.",
+                       current_now);
             }
           }
 
-          // Normale automatische Sprungerkennung erst nach bestaetigter Start-Wiederherstellung.
-          if (id(soc_diag_recovery_done) &&
+          // Normale automatische Sprungerkennung erst nach dem SOC-Abgleich dieses Firmware-Builds.
+          if (id(soc_diag_last_calibration_build) == soc_build_id &&
               !id(soc_diag_write_attempted) &&
               id(bms_remaining_capacity).has_state() &&
               id(bms_total_voltage).has_state() &&

@@ -343,6 +343,13 @@ globals:
     restore_value: no
     initial_value: "false"
 
+  # Einmalige Wiederherstellung des bereits bekannten SOC vor dem ersten normalen Vergleich.
+  - id: soc_diag_recovery_done
+    type: bool
+    restore_value: yes
+    storage: flash
+    initial_value: "false"
+
 sensor:
   - platform: jbd_bms_ble
     jbd_bms_ble_id: jbd_bms
@@ -575,10 +582,83 @@ interval:
             return;
           }
 
-          // JBD-SOC-Sprungkorrektur ueber Register 0xE0.
-          // Nur bei massivem Kapazitaetseinbruch ohne entsprechenden Spannungseinbruch
-          // und nur bei kleinem Batteriestrom. Der letzte plausible Wert wird persistent gesichert.
-          if (!id(soc_diag_write_attempted) &&
+          // JBD-SOC-Wiederherstellung und anschliessende Sprungkorrektur ueber Register 0xE0.
+          // Zuerst wird ein bereits vorhandener 0-Ah-Fehler einmalig auf den zuletzt bekannten
+          // plausiblen Wert 234 Ah zurueckgesetzt. Danach gilt die normale 50-Ah-Sprungerkennung.
+          if (!id(soc_diag_recovery_done) &&
+              !id(soc_diag_write_attempted) &&
+              id(bms_remaining_capacity).has_state() &&
+              id(bms_total_voltage).has_state() &&
+              id(bms_min_cell).has_state() &&
+              id(bms_nominal_capacity).has_state() &&
+              id(bms_current).has_state() &&
+              id(bms_operation_status).has_state()) {
+            id(soc_diag_write_attempted) = true;
+
+            const float remaining_now = id(bms_remaining_capacity).state;
+            const float voltage_now = id(bms_total_voltage).state;
+            const float min_cell_now = id(bms_min_cell).state;
+            const float nominal_now = id(bms_nominal_capacity).state;
+            const float current_now = id(bms_current).state;
+            const float recovery_capacity = 234.0f;
+
+            if (std::isfinite(remaining_now) && std::isfinite(voltage_now) &&
+                std::isfinite(min_cell_now) && std::isfinite(nominal_now) &&
+                std::isfinite(current_now) &&
+                remaining_now <= 5.0f &&
+                voltage_now >= 12.8f && voltage_now <= 16.0f &&
+                min_cell_now >= 3.20f &&
+                nominal_now >= 300.0f && nominal_now <= 400.0f &&
+                fabsf(current_now) <= 5.0f) {
+
+              // JBD meldet im Statusbit 0x80 die Kapazitaetseinheit:
+              // gesetzt = 0,1 Ah pro Registereinheit; sonst = 0,01 Ah.
+              const bool unit_100mAh =
+                  id(bms_operation_status).state.find("100mA/100mAh units") != std::string::npos;
+              const float register_scale = unit_100mAh ? 0.1f : 0.01f;
+              const uint32_t recovery_raw =
+                  (uint32_t) lroundf(recovery_capacity / register_scale);
+
+              if (recovery_raw <= 65535UL) {
+                ESP_LOGW("SOC_DIAG",
+                         "EINMALIGE SOC-WIEDERHERSTELLUNG: %.1f Ah gemeldet, Zellminimum %.3f V, Batteriespannung %.3f V. Schreibe 234 Ah nach 0xE0 (Rohwert %u).",
+                         remaining_now, min_cell_now, voltage_now, (unsigned) recovery_raw);
+
+                if (id(jbd_bms).write_register(0xE0, (uint16_t) recovery_raw)) {
+                  delay(1200);
+                  id(jbd_bms).update();
+                  delay(1800);
+
+                  if (id(bms_remaining_capacity).has_state() &&
+                      fabsf(id(bms_remaining_capacity).state - recovery_capacity) <= 2.0f) {
+                    id(soc_diag_recovery_done) = true;
+                    id(soc_diag_last_remaining) = id(bms_remaining_capacity).state;
+                    id(soc_diag_last_voltage) = id(bms_total_voltage).state;
+                    ESP_LOGI("SOC_DIAG",
+                             "EINMALIGE SOC-WIEDERHERSTELLUNG BESTAETIGT: Restkapazitaet %.1f Ah.",
+                             id(bms_remaining_capacity).state);
+                  } else {
+                    ESP_LOGE("SOC_DIAG",
+                             "SOC-WIEDERHERSTELLUNG NICHT BESTAETIGT: Soll 234 Ah, Ruecklesewert %.1f Ah. Neuer Versuch beim naechsten Aufwachen.",
+                             id(bms_remaining_capacity).has_state()
+                               ? id(bms_remaining_capacity).state : -1.0f);
+                  }
+                } else {
+                  ESP_LOGE("SOC_DIAG", "BLE konnte den Wiederherstellungsbefehl fuer 0xE0 nicht annehmen.");
+                }
+              } else {
+                ESP_LOGE("SOC_DIAG", "234-Ah-Wiederherstellungswert passt nicht in das 16-Bit-Register 0xE0.");
+              }
+            } else {
+              ESP_LOGW("SOC_DIAG",
+                       "Einmalige 234-Ah-Wiederherstellung aus Sicherheitsgruenden uebersprungen: Rest %.1f Ah, Pack %.3f V, Zellminimum %.3f V, Strom %.2f A, Nennkapazitaet %.1f Ah.",
+                       remaining_now, voltage_now, min_cell_now, current_now, nominal_now);
+            }
+          }
+
+          // Normale automatische Sprungerkennung erst nach bestaetigter Start-Wiederherstellung.
+          if (id(soc_diag_recovery_done) &&
+              !id(soc_diag_write_attempted) &&
               id(bms_remaining_capacity).has_state() &&
               id(bms_total_voltage).has_state() &&
               id(bms_nominal_capacity).has_state() &&
@@ -599,14 +679,12 @@ interval:
               const bool soc_drop =
                   previous_remaining >= 0.0f &&
                   previous_voltage >= 10.0f &&
-                  (previous_remaining - remaining_now) >= 90.0f &&
+                  (previous_remaining - remaining_now) >= 50.0f &&
                   voltage_now >= (previous_voltage - 0.20f);
 
               if (soc_drop && fabsf(current_now) <= 5.0f) {
                 id(soc_diag_write_attempted) = true;
 
-                // JBD meldet im Statusbit 0x80 die Kapazitaetseinheit:
-                // gesetzt = 0,1 Ah pro Registereinheit; sonst = 0,01 Ah.
                 const bool unit_100mAh =
                     id(bms_operation_status).state.find("100mA/100mAh units") != std::string::npos;
                 const float register_scale = unit_100mAh ? 0.1f : 0.01f;
@@ -623,7 +701,6 @@ interval:
                       id(jbd_bms).write_register(0xE0, (uint16_t) raw_value);
 
                   if (write_queued) {
-                    // BLE-Schreibbefehl ist ohne Antworttelegramm; deshalb aktiv neu lesen.
                     delay(1200);
                     id(jbd_bms).update();
                     delay(1800);
@@ -649,7 +726,7 @@ interval:
                   ESP_LOGE("SOC_DIAG", "0xE0 Rohwert ausserhalb des 16-Bit-Bereichs; Schreibvorgang verworfen.");
                 }
               } else if (previous_remaining >= 0.0f && previous_voltage >= 10.0f &&
-                         (previous_remaining - remaining_now) >= 90.0f) {
+                         (previous_remaining - remaining_now) >= 50.0f) {
                 ESP_LOGW("SOC_DIAG",
                          "SOC-Sprung erkannt, aber Strom %.2f A ist fuer eine sichere Korrektur zu hoch; kein 0xE0-Schreibzugriff.",
                          current_now);

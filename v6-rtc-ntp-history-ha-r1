@@ -196,6 +196,9 @@ esp32:
     type: esp-idf
 
 external_components:
+  - source: github://menotuu/test39fbiefw@main#components
+    components: [usb_time_sync]
+    refresh: 1min
   - source: github://syssi/esphome-jbd-bms@main
     refresh: 1d
 
@@ -303,6 +306,11 @@ globals:
     initial_value: "false"
 
   - id: ntp_sync_epoch
+    type: uint32_t
+    restore_value: no
+    initial_value: "0"
+
+  - id: usb_time_expected_epoch
     type: uint32_t
     restore_value: no
     initial_value: "0"
@@ -559,6 +567,64 @@ text_sensor:
     balancing_cells:
       id: bms_balancing_cells
       name: "Balancierende Zellen"
+
+  # PC-Zeit kommt nach dem Flash ueber denselben USB-COM-Port.
+  # NTP hat Vorrang, falls es bereits erfolgreich synchronisiert wurde.
+  - platform: usb_time_sync
+    id: usb_pc_time
+    name: "USB PC Zeit"
+    on_value:
+      then:
+        - if:
+            condition:
+              lambda: return !id(ntp_sync_done);
+            then:
+              - lambda: |-
+                  const unsigned long long epoch_ms = strtoull(x.c_str(), nullptr, 10);
+                  if (epoch_ms >= 1735689600000ULL && epoch_ms < 4102444800000ULL) {
+                    timeval tv = {};
+                    tv.tv_sec = (time_t)(epoch_ms / 1000ULL);
+                    tv.tv_usec = (suseconds_t)((epoch_ms % 1000ULL) * 1000ULL);
+                    if (settimeofday(&tv, nullptr) == 0) {
+                      id(usb_time_expected_epoch) = (uint32_t)(epoch_ms / 1000ULL);
+                      ESP_LOGI("usb_time", "PC-Zeit ueber USB gesetzt: Epoch=%u UTC",
+                               (unsigned)id(usb_time_expected_epoch));
+                    } else {
+                      id(usb_time_expected_epoch) = 0;
+                      ESP_LOGE("usb_time", "settimeofday() fehlgeschlagen.");
+                    }
+                  } else {
+                    id(usb_time_expected_epoch) = 0;
+                    ESP_LOGE("usb_time", "USB-Zeit ausserhalb des erlaubten Bereichs.");
+                  }
+              - if:
+                  condition:
+                    lambda: return id(usb_time_expected_epoch) > 0;
+                  then:
+                    - ds3231.write_time:
+                        id: rtc_time
+                    - delay: 500ms
+                    - ds3231.read_time:
+                        id: rtc_time
+                    - lambda: |-
+                        auto rtc = id(rtc_time).utcnow();
+                        const int32_t diff = (int32_t)(rtc.timestamp - id(usb_time_expected_epoch));
+                        if (std::abs(diff) <= 3) {
+                          ESP_LOGI("usb_time", "USB_TIME_APPLIED: DS3231 geschrieben und geprueft; Abweichung %+d s.", diff);
+                        } else {
+                          ESP_LOGE("usb_time", "USB_TIME_VERIFY_FAILED: RTC-Abweichung %+d s.", diff);
+                        }
+                        id(usb_time_expected_epoch) = 0;
+                  else:
+                    - logger.log:
+                        level: ERROR
+                        tag: usb_time
+                        format: "USB-Zeit konnte nicht in die Systemuhr uebernommen werden."
+            else:
+              - logger.log:
+                  level: INFO
+                  tag: usb_time
+                  format: "USB_TIME_IGNORED_NTP: NTP ist bereits synchronisiert; NTP-Zeit bleibt maßgeblich."
 
 interval:
   - interval: 1s

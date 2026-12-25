@@ -196,9 +196,13 @@ esp32:
     type: esp-idf
 
 external_components:
-  - source: github://menotuu/test39fbiefw@main
+  - source:
+      type: git
+      url: https://github.com/menotuu/test39fbiefw
+      ref: main
+      path: components
     components: [usb_time_sync]
-    refresh: 1min
+    refresh: 1d
   - source: github://syssi/esphome-jbd-bms@main
     refresh: 1d
 
@@ -260,7 +264,7 @@ jbd_bms_ble:
   - id: jbd_bms
     ble_client_id: jbd_ble
     update_interval: 5s
-    password: ••••••••
+    password: !secret bms_password
     auto_retrieve_hardware_version: true
 
 remote_transmitter:

@@ -391,7 +391,7 @@ remote_receiver:
             return;
           }
 
-          // Meldungen zählen: jede der 34 IDs nur einmal
+          // Meldungen zählen: jede der 35 IDs inklusive Temperatur-ID 21 nur einmal
           if (b1 == 1) {
             id(jbd_message_count) = 0;
             id(jbd_seen_mask) = 0;
@@ -401,6 +401,8 @@ remote_receiver:
 
           if (b1 >= 1 && b1 <= 20)
             idx = b1 - 1;
+          else if (b1 == 21)
+            idx = 34;
           else if (b1 >= 32 && b1 <= 41)
             idx = b1 - 12;
           else if (b1 >= 64 && b1 <= 67)
@@ -414,7 +416,7 @@ remote_receiver:
               id(jbd_message_count)++;
 
               id(jbd_last_message_count).publish_state(
-                std::to_string(id(jbd_message_count)) + " von 34"
+                std::to_string(id(jbd_message_count)) + " von 35"
               );
             }
           }

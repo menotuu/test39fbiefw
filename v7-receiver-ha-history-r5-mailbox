@@ -39,6 +39,56 @@ wifi:
     password: !secret wifi_password
 captive_portal:
 
+
+# ============================================================
+# BLUETOOTH LE SCANNER (nur bei eingeschaltetem HA-Schalter)
+# ============================================================
+
+esp32_ble_tracker:
+  scan_parameters:
+    continuous: false
+    active: true
+    interval: 320ms
+    window: 320ms
+
+  on_ble_advertise:
+    - then:
+        - lambda: |-
+            char addrbuf[MAC_ADDRESS_PRETTY_BUFFER_SIZE];
+            char uuidbuf[esphome::ble_device_base::UUID_STR_LEN];
+
+            ESP_LOGI("BLE_SCAN",
+                     "Geraet: %s | Name: %s",
+                     x.address_str_to(addrbuf),
+                     x.get_name().empty() ? "<kein Name>" : x.get_name().c_str());
+
+            for (auto uuid : x.get_service_uuids()) {
+              ESP_LOGI("BLE_SCAN", "  Service-UUID: %s",
+                       uuid.to_str(uuidbuf));
+            }
+
+            for (auto data : x.get_manufacturer_datas()) {
+              std::string hex_data;
+              for (uint8_t byte : data.data) {
+                char bytebuf[4];
+                snprintf(bytebuf, sizeof(bytebuf), "%02X ", byte);
+                hex_data += bytebuf;
+              }
+              ESP_LOGI("BLE_SCAN", "  Herstellerdaten %s: %s",
+                       data.uuid.to_str(uuidbuf), hex_data.c_str());
+            }
+
+            for (auto data : x.get_service_datas()) {
+              std::string hex_data;
+              for (uint8_t byte : data.data) {
+                char bytebuf[4];
+                snprintf(bytebuf, sizeof(bytebuf), "%02X ", byte);
+                hex_data += bytebuf;
+              }
+              ESP_LOGI("BLE_SCAN", "  Service-Daten %s: %s",
+                       data.uuid.to_str(uuidbuf), hex_data.c_str());
+            }
+
 # 100000010000001100000000 trockenfutter
 # 110000010000001100000001 power drücken umschaltmodus
 # 000001000000000000000000 power loslassen umschaltmodus
@@ -1220,6 +1270,29 @@ text_sensor:
 # ============================================================
 
 switch:
+
+  # ----------------------------------------------------------
+  # BLUETOOTH LE SCANNER
+  # Werksseitig deaktiviert; Scan nur bei eingeschaltetem Schalter.
+  # ----------------------------------------------------------
+  - platform: template
+    name: "Bluetooth LE Scanner"
+    id: ble_scanner_enabled
+    optimistic: true
+    restore_mode: ALWAYS_OFF
+
+    turn_on_action:
+      - esp32_ble_tracker.start_scan:
+          continuous: true
+      - logger.log:
+          level: INFO
+          format: "Bluetooth-LE-Scanner gestartet"
+
+    turn_off_action:
+      - esp32_ble_tracker.stop_scan:
+      - logger.log:
+          level: INFO
+          format: "Bluetooth-LE-Scanner gestoppt"
 
   # ----------------------------------------------------------
   # BRIEFKASTEN-EMPFÄNGER
